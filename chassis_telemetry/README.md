@@ -9,6 +9,7 @@ Runtime telemetry for **[Chassis](https://pub.dev/packages/chassis)** applicatio
 * **`TelemetrySink`** / **`MemorySink`** — where events go; the ring buffer is the simplest sink (dump it on demand). `chassis_devtools` adds the live socket to the viewer and file sinks
 * **`Telemetry.log`** — custom events from anywhere (an HTTP interceptor marking the session expired, a connectivity change)
 * **The trace format** — [`TRACE_FORMAT.md`](TRACE_FORMAT.md) and [`trace.schema.json`](trace.schema.json): the contract between this package and every consumer
+* **The query layer** (`package:chassis_telemetry/trace.dart`, no Flutter import) — `SessionModel` derives flows, tracks, state histories, and errors from a trace, live or recorded; `overviewOf`, `eventsWhere`, `chainOf`, `stateOf`, `errorsOf` answer the questions a debugger asks, in JSON or compact text. `dart run chassis_devtools:query` and the viewer are built on it
 
 ## Install
 
