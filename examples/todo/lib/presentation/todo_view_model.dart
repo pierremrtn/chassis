@@ -8,6 +8,11 @@ class const TodoState({
   // so the UI always knows which of the three states to render.
   required final Async<List<Todo>> todos,
 }) {
+  // Telemetry encodes states through `toJson()`; `Async<T>` and the todos
+  // inside encode themselves. This is what makes `query state TodoViewModel
+  // --diff` show which field changed.
+  Map<String, Object?> toJson() => {'todos': todos};
+
   TodoState copyWith({Async<List<Todo>>? todos}) {
     return TodoState(todos: todos ?? this.todos);
   }
@@ -17,13 +22,17 @@ class const TodoState({
 
 sealed class TodoEvent {}
 
-final class const TodoAdded() implements TodoEvent;
+final class const TodoAdded() implements TodoEvent {
+  Map<String, Object?> toJson() => const {};
+}
 
 final class const TodoOpFailed(
   // The error OBJECT, never error.toString(): listeners can still
   // pattern-match on the error type to choose their reaction.
   final Object error,
-) implements TodoEvent;
+) implements TodoEvent {
+  Map<String, Object?> toJson() => {'error': error};
+}
 
 class TodoViewModel extends ViewModel<TodoState, TodoEvent> {
   TodoViewModel({super.mediator}) : super(TodoState.initial()) {
