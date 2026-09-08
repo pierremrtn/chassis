@@ -1,0 +1,48 @@
+# chassis — agent guide
+
+Opinionated architecture framework for Flutter: MVVM + command-query separation + mediator, enforced by the framework (build-time checks) rather than by convention. Public repo, published on pub.dev. Full docs: `docs/` (mkdocs → https://pierremrtn.github.io/chassis/).
+
+## Layout (pub workspace, root `pubspec.yaml`)
+
+- `chassis/` — pure Dart core: `Command`/`ReadQuery`/`WatchQuery`, handlers, `Mediator` (+ `MediatorMiddleware`, `DispatchContext`), `Async<T>`, `ChassisError`s, logging & crash-reporting middlewares, `testing.dart` (`TestMediator`). Ships `skills/` — the canonical agent skills for apps built on chassis (`dart run chassis:install_skills`).
+- `chassis_flutter/` — `ViewModel<State, Event>` (`run`/`read`/`watch` with `RunPolicy`, one-shot events), `Chassis.initialize`, `ViewModelProvider`, `AsyncBuilder`, `EventListener`, and the telemetry observation point `ChassisTelemetry` (`src/telemetry/`).
+- `chassis_builder/` — generates the app mediator from `@ChassisApp`/`@chassisModule`/`@chassisHandler`; fails the build on wiring mistakes (unhandled message, duplicate handler, handler depending on the mediator). Single generator: `lib/src/generator.dart`.
+- `chassis_lint/` — analyzer plugin with the doctrine rules (visible error paths, await-free ViewModels, dispatch-free widgets).
+- `chassis_telemetry/` — `TelemetryRecorder` (the `ChassisTelemetry` impl), `ValueEncoder`, sinks, `Telemetry.log`, and **the trace format** (`TRACE_FORMAT.md`, `trace.schema.json`). `package:chassis_telemetry/trace.dart` is the Flutter-free entry point for CLIs. Fixture trace regenerated with `UPDATE_FIXTURES=1 flutter test test/fixture_test.dart`.
+- `chassis_devtools/` — `LiveSink`, `TraceFileSink`, `DevtoolsServer` + `bin/viewer.dart` (`dart run chassis_devtools:viewer`), `bin/replay.dart`. Pure `dart test`. Serves the built UI from `ui/` (git-ignored; `viewer/` builds into it; pub ships it).
+- `viewer/` — the web UI (Vite + React + TS + zustand + @xyflow/react). `src/trace/types.gen.ts` is generated from the trace schema (`npm run gen:types`, CI checks freshness). `npm run build` → `chassis_devtools/ui/`.
+- `chassis_builder` also ships the opt-in `chassis_map` builder → `chassis_map.json` (`MAP_FORMAT.md`), enabled in `examples/todo/build.yaml`.
+- `examples/todo/` — standalone example app. `docs/` — user documentation. `tool/` — CI checks (`check_docs.dart`, `check_skills.sh`). `.github/workflows/ci.yaml` — format, analyze+test per package, example, docs, codegen diff, publish dry-run.
+
+## Conventions
+
+- Dart ^3.13. **Primary constructors** in their field-declaring form are house style (`class Foo({required final String bar})`, `class const Bar(...)`); `dart format` is a CI gate.
+- Package imports only (`package:chassis/...`), never relative across packages. Doc comments in English.
+- Errors, not exceptions, for wiring mistakes (`ChassisError` subtypes), identically in debug and release. Handlers and middlewares never dispatch (build-enforced).
+- Observation points are no-op base classes (`MediatorMiddleware`, `ChassisTelemetry`): implementers override only what they consume; emissions are guarded and never throw into the app.
+- Tests mirror the package: `chassis/` → `dart test`; `chassis_flutter/` → `flutter test`; `chassis_builder/` → `dart test` + codegen diff on its examples. Test messages carry their own operation (`IntCommand(action)`) so tests control timing while dispatch stays real.
+
+## Commands
+
+```
+dart analyze --fatal-infos chassis chassis_flutter chassis_builder chassis_lint chassis_telemetry chassis_devtools
+(cd chassis && dart test) ; (cd chassis_flutter && flutter test) ; (cd chassis_builder && dart test)
+(cd chassis_telemetry && flutter test) ; (cd chassis_devtools && dart test)
+(cd examples/todo && flutter analyze && flutter test)
+(cd viewer && npm run check:types-fresh && npm run validate:fixture && npm test && npm run build)
+dart run tool/check_docs.dart ; bash tool/check_skills.sh
+```
+
+Run the tool: `dart run chassis_devtools:viewer` (from an app dir: picks up `chassis_map.json`); demo data: `dart run chassis_devtools:replay chassis_telemetry/test/fixtures/sample.chassis-trace.json --speed 0.1 --loop`.
+
+## Internal working docs — local only, never committed
+
+The repo is public. Working documents live at the root and are excluded through `.git/info/exclude` (not `.gitignore`): `TODO.md` (1.0 rework spec), `EVALUATION.md`, `TELEMETRY.md` (telemetry entry point: status, decisions, package plan), `TELEMETRY_VISION.md`, `TELEMETRY_HOOKS.md` (frozen hook boundary — implemented), `TELEMETRY_VIEWER_DESIGN_PROMPT.md`, `TELEMETRY_AGENT_CHANNEL.md` (dev plan for the agent channel: query layer, `dart run chassis_devtools:query`, `chassis-debug-live` skill — read-only, CLI not MCP), `chassis_debug_tool/` (viewer design export + screen PNGs). Keep new working docs on that list.
+
+## Status (2026-09-08)
+
+- 1.0 rework (message-direct dispatch) done; history re-cut into thematic commits for publication.
+- Telemetry boundary shipped: `DispatchContext` on `Mediator.run/read/watch` and middlewares, `ChassisTelemetry` hooks + `Chassis.initialize(telemetry:)` in chassis_flutter; plus `Mediator.registrations` and the `mediatorInstalled` hook.
+- Telemetry tooling shipped (committed 2026-09-08 as thematic commits): `chassis_telemetry`, `chassis_devtools`, `viewer/`, the `chassis_map` builder, docs page `docs/07_telemetry.md`, CI jobs. End-to-end validated (todo app on the iOS simulator → viewer LIVE). Status, decisions, and known limits: `TELEMETRY.md`. `examples/todo/ios/` is still untracked — owner decision.
+- **Next lot — the agent channel** (decided 2026-09-08): read-only, no MCP. Query layer in `chassis_telemetry` (`src/query/`, Flutter-free, port of `viewer/src/model/*.ts`), server routes with filters / `afterSeq` cursor / long-poll `follow` / marks, `dart run chassis_devtools:query` (text by default, `--format json`, `--file` for offline traces), skill `chassis-debug-live`, hand-written `toJson()` on the todo example, end-to-end proof scenario. Plan, CLI spec, definition of done, kickoff prompt: `TELEMETRY_AGENT_CHANNEL.md`. Update § Layout and § Commands here when it ships.
+- `chassis_lint`: native `analysis_server_plugin` with nineteen doctrine rules, workspace member — committed 2026-09-08.
