@@ -9,7 +9,7 @@ Three packages, by where they run:
 | package | runs | role |
 |---|---|---|
 | [`chassis_telemetry`](https://pub.dev/packages/chassis_telemetry) | in the app | `TelemetryRecorder` (the `ChassisTelemetry` implementation), sinks, `Telemetry.log`, the trace format |
-| [`chassis_devtools`](https://pub.dev/packages/chassis_devtools) | on your machine | `LiveSink` (app → viewer), `TraceFileSink`, `dart run chassis_devtools:viewer` |
+| [`chassis_devtools`](https://pub.dev/packages/chassis_devtools) | on your machine | `LiveSink` (app → viewer), `TraceFileSink`, `dart run chassis_devtools:viewer`, `dart run chassis_devtools:query` |
 | [`chassis_builder`](https://pub.dev/packages/chassis_builder) (`chassis_map`, opt-in) | at build time | the static map the viewer overlays the trace on |
 
 ## Record
@@ -55,6 +55,46 @@ opens the viewer on `http://127.0.0.1:9137`. Run the app: it connects, and its s
 Live sessions are recorded under `~/.chassis/traces` (30 days), listed on the home screen, and reopenable later as **RECORDED**; **Save trace** downloads the session as a `.chassis-trace.json` file — drop one on the viewer to open it, or hand it to a coding agent.
 
 Physical Android device: the viewer runs `adb reverse tcp:9137 tcp:9137` on every connected device at startup (`adb` on PATH), so `LiveSink.localhost()` works unchanged — plug the device in first, or run the command yourself. Android emulator: the host is `10.0.2.2` (`LiveSink(Uri.parse('ws://10.0.2.2:9137/ws/app'))`). Otherwise start the viewer with `--host 0.0.0.0` and use your machine's LAN address.
+
+## Ask
+
+The viewer is for eyes. The same questions have a terminal form, for a human at a shell and for a coding agent debugging the app:
+
+```bash
+dart run chassis_devtools:query overview
+```
+
+```
+session 3f9c… · todo · debug · iPhone 17 Pro (iOS, debug)
+started 2026-09-08T14:02:11Z · duration 1.4 min · 212 events · last seq 212
+
+ViewModels (1, 1 alive)
+  TodoViewModel#1           alive · created +00:00.000 · 9 states · 4 dispatches · 1 watch
+
+Messages (3)
+  AddTodoCommand            command · → AddTodoHandler · 2 dispatches · median 1.2 ms
+  ToggleTodoCommand         command · → ToggleTodoHandler · 2 dispatches · median 0.9 ms
+  WatchTodosQuery           watch · → WatchTodosHandler · 1 watch · median lifetime 1.4 min
+
+Policy outcomes: immediate 4
+Errors: 0 · Custom events: 0
+```
+
+The CLI talks to the running viewer (`dart run chassis_devtools:viewer`, from the app's directory so it finds `chassis_map.json`) and picks the connected app by default; `--file some.chassis-trace.json` reads a recording instead, with no server at all. Every event line starts with its `seq`, and `seq` is the cursor of the whole channel:
+
+```bash
+dart run chassis_devtools:query mark start          # → mark #212 +01:04.318 start
+# reproduce the bug in the app…
+dart run chassis_devtools:query events --after-seq 212 --follow   # returns once the app is idle
+dart run chassis_devtools:query dispatch 9          # the chain of the suspicious flow
+dart run chassis_devtools:query state TodoViewModel --at-seq 216 --diff
+dart run chassis_devtools:query errors --after-seq 212
+dart run chassis_devtools:query describe ToggleTodoHandler        # → lib/application/todo_handlers.dart:38
+```
+
+`dispatch` shows the flow's steps with the time between them, its params, its result, and the state changes and events it caused; `state` shows the ViewModel's state at that instant and what changed since the previous one; `errors` lists every `AsyncError` with its chain; `describe` and `map` go from a name to a `file:line` and to the edges around it, with their provenance. Output is compact text by default — sized for a context window — and `--format json` for programs. The full command list is in the [`chassis_devtools` README](https://pub.dev/packages/chassis_devtools).
+
+The `chassis-debug-live` skill (installed with `dart run chassis:install_skills`) teaches a coding agent the workflow: mark, reproduce, follow, read the chain, locate the source, write the failing test first, fix, verify at runtime.
 
 ## The map
 

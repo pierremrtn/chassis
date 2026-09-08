@@ -11,3 +11,8 @@
   `afterSeq` cursor, `limit`, long-poll `follow`), `/dispatches/:id`,
   `/state`, `/errors`, and `/marks` (agent cursors stored in a
   `<trace>.marks.json` sidecar).
+- `dart run chassis_devtools:query`: the terminal channel for humans and
+  coding agents — `sessions`, `overview`, `events` (filters, cursor,
+  `--follow`), `dispatch`, `state`, `errors`, `map`, `describe`, `export`,
+  `mark`; text or `--format json`; against the running viewer or a trace
+  file (`--file`).

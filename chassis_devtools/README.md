@@ -6,6 +6,7 @@
 Development tooling for **[chassis_telemetry](https://pub.dev/packages/chassis_telemetry)**: the viewer, and the sinks that feed it.
 
 * **`dart run chassis_devtools:viewer`** — serves the chassis viewer on `http://127.0.0.1:9137`: a live map of the app, a scrubbable timeline, and a typed event inspector. It accepts running apps over WebSocket, records every live session under `~/.chassis/traces` (30-day retention), and opens trace files given as arguments or dropped on the home screen.
+* **`dart run chassis_devtools:query`** — the same answers in the terminal, for humans and coding agents: session digest, events after a cursor, the causal chain of a dispatch, a ViewModel's state and its diff, errors, the architecture map. Compact text by default, `--format json` on request; talks to the running viewer, or reads a trace file with `--file`.
 * **`LiveSink`** — streams the running app to the viewer (the app connects; buffered and auto-reconnecting while the viewer is down).
 * **`TraceFileSink`** — writes the session to an NDJSON file as it happens.
 
@@ -45,6 +46,45 @@ dart run chassis_devtools:viewer [options] [trace files...]
       --[no-]persist  Record live sessions to disk (default on)
       --[no-]open     Open the viewer in the browser (default on)
       --[no-]adb-reverse  adb reverse the port on connected Android devices (default on)
+```
+
+### Query
+
+```
+dart run chassis_devtools:query [options] <command> [command options]
+      --server=<URL>    Viewer server (default http://127.0.0.1:9137, or $CHASSIS_VIEWER_URL)
+      --file=<PATH>     Read a trace file instead of talking to a server
+      --session=<ID>    Session to query (default: the single connected live session, else the most recent)
+      --format          text (default) | json
+      --map=<PATH>      chassis_map.json (default ./chassis_map.json, else the server's)
+
+  sessions                                   live and recorded sessions
+  overview                                   session digest
+  events   [--after-seq N] [--kind k,k] [--vm Type[#id]] [--dispatch ID]
+           [--since 30s | --from T --to T] [--limit N]      (default limit 200)
+           [--follow [--idle 3s] [--timeout 60s]]          (live: returns once the app is idle)
+  dispatch <dispatchId>                      causal chain: steps, timings, params, result, effects
+  state    <vm> [--at-seq N | --at T] [--diff]
+  errors   [--after-seq N]
+  map      [--kind vm|message|handler|port|impl] [--grep TEXT]
+  describe <name|id>                         one node: kind, source file:line, edges, registry entry
+  export   [--out PATH] [--after-seq N] [--from T --to T]   writes a .chassis-trace.json
+  mark     <label>                           prints a cursor {seq, t} on the live session
+```
+
+Every event line starts with its `seq`, the cursor: `events --after-seq N` continues from it, `mark` records one before a manipulation, `--follow` waits for the manipulation's events. Exit codes: 0 ok · 1 usage · 2 no server · 3 unknown or ambiguous session · 4 unreadable file. `--file` covers everything but `sessions`, `mark`, and `--follow`; `map` and `describe` work from `chassis_map.json` alone.
+
+```
+$ dart run chassis_devtools:query mark start
+mark #212 +01:04.318 start
+$ dart run chassis_devtools:query events --after-seq 212 --follow
+#213    +01:06.002   dispatchRequested  ToggleTodoCommand                                 TodoViewModel#1  flow #9
+#214    +01:06.002   policyOutcome      ToggleTodoCommand · immediate                     TodoViewModel#1  flow #9
+#215    +01:06.003   dispatchSent       ToggleTodoCommand · → ToggleTodoHandler           TodoViewModel#1  flow #9
+#216    +01:06.004   resultReceived     ToggleTodoCommand · AsyncData<void>               TodoViewModel#1  flow #9
+$ dart run chassis_devtools:query dispatch 9
+flow #9 · command · ToggleTodoCommand · TodoViewModel#1 · → ToggleTodoHandler · done
+...
 ```
 
 ## Protocol
