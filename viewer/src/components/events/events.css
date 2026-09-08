@@ -1,0 +1,113 @@
+.events {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.events__head,
+.events__row {
+  display: grid;
+  grid-template-columns: 84px minmax(200px, 1.1fr) minmax(220px, 1.5fr) 44px 180px 80px;
+  column-gap: 14px;
+  align-items: center;
+  padding: 0 16px;
+}
+.events__head {
+  height: 30px;
+  flex: none;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}
+.events__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+.events__spacer {
+  position: relative;
+  width: 100%;
+}
+.events__row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 30px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.events__row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.events__row:hover {
+  background: var(--bg-hover);
+}
+.events__row.inflow {
+  background: rgba(124, 130, 242, 0.06);
+}
+.events__row.selected {
+  background: var(--bg-selected);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.events__row.error {
+  background: rgba(238, 85, 102, 0.07);
+}
+.events__row.error.selected {
+  background: rgba(238, 85, 102, 0.16);
+}
+.events__subject {
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.events__subject .swatch {
+  flex: none;
+}
+.events__kind {
+  color: var(--fg-2);
+}
+.events__detail {
+  color: var(--fg-3);
+}
+.right {
+  text-align: right;
+}
+
+.tabs {
+  display: inline-flex;
+  gap: 2px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 2px;
+}
+.tabs button {
+  height: 20px;
+  padding: 0 9px;
+  border-radius: 4px;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tabs button:hover {
+  color: var(--fg);
+}
+.tabs button.on {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+.tabs__count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+}

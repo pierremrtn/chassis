@@ -1,0 +1,354 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+
+:root {
+  color-scheme: dark;
+  /* Surfaces */
+  --bg: #0a0b10;
+  --bg-panel: #0f1118;
+  --bg-band: #0d0f16;
+  --bg-raised: #141724;
+  --bg-hover: #181b2a;
+  --bg-selected: #1b1f33;
+  --border: #1d2130;
+  --border-strong: #2a2f44;
+  /* Text */
+  --fg: #e4e7ef;
+  --fg-2: #9ba2b8;
+  --fg-3: #6b7389;
+  --fg-4: #4a5066;
+  /* Accent */
+  --accent: #7c82f2;
+  --accent-soft: rgba(124, 130, 242, 0.16);
+  /* Semantic — identical on every screen */
+  --c-command: #e2a640;
+  --c-read: #4f8ff0;
+  --c-watch: #9d6ef2;
+  --c-success: #4ccb8d;
+  --c-error: #ee5566;
+  --c-policy: #e8c84a;
+  --c-vm: #4fd3e2;
+  --c-handler: #3fbaa8;
+  --c-port: #8791a8;
+  --c-impl: #6e788f;
+  --c-custom: #b8c0d6;
+  /* Fonts */
+  --font-ui: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --fs: 12.5px;
+  --fs-mono: 12px;
+  --fs-small: 11px;
+  --radius: 6px;
+  --rail-w: 48px;
+  --topbar-h: 44px;
+  --inspector-w: 400px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--fs);
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+code,
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+input {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #232738;
+  border-radius: 5px;
+  border: 2px solid var(--bg-panel);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── Primitives ───────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--fs);
+  white-space: nowrap;
+}
+.btn:hover {
+  background: var(--bg-hover);
+  border-color: #343a55;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn.primary {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg-2);
+}
+.btn.ghost:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.btn.danger {
+  border-color: rgba(238, 85, 102, 0.5);
+  background: rgba(238, 85, 102, 0.12);
+  color: #ff8a96;
+}
+.btn.small {
+  height: 22px;
+  padding: 0 7px;
+  font-size: var(--fs-small);
+}
+.btn .kbd {
+  margin-left: 2px;
+}
+.btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--fg-3);
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #0a0b10;
+  border: 1px solid var(--border);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--border-strong);
+  color: var(--fg-2);
+}
+.badge .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.badge.live {
+  color: var(--c-success);
+  border-color: rgba(76, 203, 141, 0.5);
+  background: rgba(76, 203, 141, 0.08);
+}
+.badge.recorded {
+  color: #b8b4f5;
+  border-color: rgba(124, 130, 242, 0.5);
+  background: var(--accent-soft);
+}
+.badge.disconnected {
+  color: #ff8a96;
+  border-color: rgba(238, 85, 102, 0.55);
+  background: rgba(238, 85, 102, 0.1);
+}
+.badge.file {
+  color: var(--fg-2);
+}
+.badge.tiny {
+  height: 17px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+}
+.chip.on {
+  border-color: var(--accent);
+  color: var(--fg);
+  background: var(--accent-soft);
+}
+
+.muted {
+  color: var(--fg-3);
+}
+.dim {
+  color: var(--fg-2);
+}
+.sectionTitle {
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+  font-weight: 600;
+}
+
+/* Semantic colors by kind */
+.k-command {
+  color: var(--c-command);
+}
+.k-read,
+.k-readQuery {
+  color: var(--c-read);
+}
+.k-watch,
+.k-watchQuery {
+  color: var(--c-watch);
+}
+.k-success {
+  color: var(--c-success);
+}
+.k-error {
+  color: var(--c-error);
+}
+.k-policy {
+  color: var(--c-policy);
+}
+.k-vm,
+.k-viewModel {
+  color: var(--c-vm);
+}
+.k-handler {
+  color: var(--c-handler);
+}
+.k-port {
+  color: var(--c-port);
+}
+.k-impl,
+.k-implementation {
+  color: var(--c-impl);
+}
+.k-custom {
+  color: var(--c-custom);
+}
+
+.swatch {
+  display: inline-block;
+  width: 4px;
+  height: 12px;
+  border-radius: 2px;
+  background: currentColor;
+  flex: none;
+}
+
+.toast {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: var(--fs);
+  color: var(--fg);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  z-index: 50;
+}
+
+/* Resizable band splitter */
+.splitter {
+  height: 5px;
+  cursor: row-resize;
+  background: transparent;
+  position: relative;
+  z-index: 2;
+  flex: none;
+}
+.splitter:hover,
+.splitter.active {
+  background: var(--accent-soft);
+}
+.vsplitter {
+  width: 5px;
+  cursor: col-resize;
+  flex: none;
+}
+.vsplitter:hover,
+.vsplitter.active {
+  background: var(--accent-soft);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  color: var(--fg-3);
+  text-align: center;
+  padding: 24px;
+}
+.empty h3 {
+  margin: 0;
+  font-weight: 500;
+  font-size: 14px;
+  color: var(--fg-2);
+}
+.empty p {
+  margin: 0;
+  max-width: 420px;
+}

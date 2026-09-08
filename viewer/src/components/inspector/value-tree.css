@@ -1,0 +1,91 @@
+.vtree {
+  font-size: var(--fs-mono);
+  line-height: 1.55;
+}
+.vtree__node {
+  border-left: 2px solid transparent;
+}
+.vtree__row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 1px 4px 1px 0;
+  border-radius: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+button.vtree__row:hover {
+  background: var(--bg-hover);
+}
+.vtree__chev {
+  width: 14px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--fg-3);
+}
+.vtree__chev svg {
+  width: 12px;
+  height: 12px;
+}
+.vtree__key {
+  color: var(--fg-2);
+}
+.vtree__type {
+  color: var(--c-vm);
+}
+.vtree__peek {
+  color: var(--fg-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vtree__children {
+  margin-left: 14px;
+}
+.v-str {
+  color: var(--c-command);
+}
+.v-num {
+  color: var(--c-read);
+}
+.v-bool {
+  color: var(--c-watch);
+}
+.v-null {
+  color: var(--fg-3);
+}
+.v-repr {
+  color: var(--fg-2);
+}
+.v-redacted {
+  color: var(--fg-3);
+  font-style: italic;
+}
+
+/* Diff highlights */
+.diff-changed > .vtree__row,
+.diff-changed.leaf > .vtree__row {
+  background: rgba(232, 200, 74, 0.1);
+}
+.diff-added > .vtree__row {
+  background: rgba(76, 203, 141, 0.12);
+}
+.diff-added {
+  border-left-color: var(--c-success);
+}
+.diff-removed > .vtree__row {
+  background: rgba(238, 85, 102, 0.12);
+  text-decoration: line-through;
+  text-decoration-color: rgba(238, 85, 102, 0.6);
+}
+.diff-removed {
+  border-left-color: var(--c-error);
+}
+.diff-changed {
+  border-left-color: var(--c-policy);
+}
+.diff-touched > .vtree__row .vtree__key {
+  color: var(--fg);
+}

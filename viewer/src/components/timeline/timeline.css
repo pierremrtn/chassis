@@ -1,0 +1,68 @@
+.timeline {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+.timeline__scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+.timeline__canvas {
+  display: block;
+  cursor: crosshair;
+}
+.timeline__labels {
+  position: absolute;
+  left: 0;
+  width: 224px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+}
+.timeline__label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  width: 100%;
+  overflow: hidden;
+}
+.timeline__label:hover {
+  background: var(--bg-hover);
+}
+.timeline__label.selected {
+  background: var(--bg-selected);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.timeline__label-name {
+  font-size: var(--fs-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.timeline__label-sub {
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.timeline__none {
+  padding: 14px;
+}
+.timeline__tooltip {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  max-width: 360px;
+}
