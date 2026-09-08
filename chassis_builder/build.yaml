@@ -5,3 +5,16 @@ builders:
     build_extensions: {".dart": [".chassis.dart"]}
     auto_apply: dependents
     build_to: source
+  # Opt-in: the static architectural map for the chassis viewer, written to
+  # `chassis_map.json` at the package root. Enable it in the app's build.yaml:
+  #   targets:
+  #     $default:
+  #       builders:
+  #         chassis_builder:chassis_map:
+  #           enabled: true
+  chassis_map:
+    import: "package:chassis_builder/chassis_builder.dart"
+    builder_factories: ["chassisMapBuilder"]
+    build_extensions: {"$package$": ["chassis_map.json"]}
+    auto_apply: none
+    build_to: source

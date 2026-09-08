@@ -37,6 +37,20 @@ examples use them.
   resolved elements (generic and nullable types produce valid names;
   same-named types from different packages get distinct parameters).
 
+### Static map (opt-in builder)
+
+- `chassis_map`: a second, opt-in builder (`auto_apply: none` — enable it
+  under `targets.$default.builders.chassis_builder:chassis_map.enabled` in
+  the app's `build.yaml`) that writes `chassis_map.json` at the package
+  root: every ViewModel (with state/event types), message (with result
+  type), `@chassisHandler` handler, port (handler dependency), and
+  implementation of the package, with typed edges — `dispatches` (a
+  ViewModel constructs the message anywhere in its body), `handledBy`,
+  `dependsOn`, `implementedBy` — source locations, and `lib/features/<f>/`
+  feature tags. The chassis viewer (`chassis_devtools`) renders it as the
+  Map band and marks each edge `inferred`, `confirmed`, or `runtime-only`
+  against the recorded session. Format: `MAP_FORMAT.md`.
+
 ### Build-time checks
 
 - **A missing handler is a build error at the declaration site.** Every
