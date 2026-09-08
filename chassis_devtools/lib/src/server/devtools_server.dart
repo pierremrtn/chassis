@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:chassis_devtools/src/server/marks.dart';
+import 'package:chassis_devtools/src/server/session_api.dart';
 import 'package:chassis_devtools/src/server/session_summary.dart';
 import 'package:chassis_devtools/src/server/trace_store.dart';
 import 'package:chassis_devtools/src/sinks/ndjson_writer.dart';
@@ -24,7 +26,11 @@ const String chassisDevtoolsVersion = '0.1.0';
 ///   as it arrives, and relays it to browsers;
 /// - serves browsers on `/ws/viewer` (JSON messages: `subscribe` to a
 ///   session, receive `events` batches and list changes) and over REST
-///   (`/api/sessions`, `/api/sessions/:id`, `/api/map`, `/api/health`).
+///   (`/api/sessions`, `/api/sessions/:id`, `/api/map`, `/api/health`);
+/// - answers the session queries of `dart run chassis_devtools:query` —
+///   `/api/sessions/:id/{overview,events,dispatches/:n,state,errors,marks}`
+///   — as JSON, or as compact text with `Accept: text/plain`; `events`
+///   long-polls with `follow=1`.
 ///
 /// Everything stays on the machine: it binds to loopback by default.
 class DevtoolsServer {
@@ -142,7 +148,10 @@ class DevtoolsServer {
     response.headers.set('Access-Control-Allow-Origin', '*');
     response.headers.set('Cache-Control', 'no-store');
     if (request.method == 'OPTIONS') {
-      response.headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+      response.headers.set(
+        'Access-Control-Allow-Methods',
+        'GET, POST, OPTIONS',
+      );
       response.headers.set('Access-Control-Allow-Headers', '*');
       await response.close();
       return;
@@ -167,6 +176,8 @@ class DevtoolsServer {
           for (final s in liveSessions) s.toJson(),
           for (final s in files) s.toJson(),
         ]);
+      case ['api', 'sessions', final id, ...final rest] when rest.isNotEmpty:
+        await _handleSessionQuery(request, id, rest);
       case ['api', 'sessions', final id]:
         final live = _live[id];
         if (live != null) {
@@ -198,6 +209,204 @@ class DevtoolsServer {
         _json(response, {'error': 'not found'}, status: 404);
     }
   }
+
+  // ── Session queries ─────────────────────────────────────────────────────
+
+  /// The model of a session — live (kept up to date as events arrive) or a
+  /// file (built on first use, cached by modification time and size).
+  Future<SessionModel?> modelById(String id) async {
+    final live = _live[id];
+    if (live != null) return live.model;
+    final file = await store.fileById(id);
+    if (file == null || !await file.exists()) return null;
+    final stat = await file.stat();
+    final cached = _fileModels[file.path];
+    if (cached != null &&
+        cached.modified == stat.modified &&
+        cached.size == stat.size) {
+      return cached.model;
+    }
+    try {
+      final trace = TraceCodec.decode(await file.readAsString());
+      final model = SessionModel.build(trace);
+      _fileModels[file.path] = _CachedModel(
+        model: model,
+        modified: stat.modified,
+        size: stat.size,
+      );
+      return model;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// The marks of a session: in memory for a live session, from the
+  /// sidecar for a file.
+  Future<List<Mark>?> marksById(String id) async {
+    final live = _live[id];
+    if (live != null) return live.marks;
+    final file = await store.fileById(id);
+    if (file == null || !await file.exists()) return null;
+    return MarkStore.read(file);
+  }
+
+  Future<void> _handleSessionQuery(
+    HttpRequest request,
+    String id,
+    List<String> rest,
+  ) async {
+    final response = request.response;
+    final query = request.uri.queryParameters;
+    final text = wantsText(request.headers.value('accept'), query);
+    void send(ApiResponse api) {
+      response.statusCode = api.status;
+      response.headers.contentType = ContentType.parse(api.contentType);
+      // Bytes, not `write`: the body carries non-Latin-1 characters
+      // (`→`, `·`) whatever the declared charset.
+      response.add(utf8.encode(api.body));
+      response.close();
+    }
+
+    if (rest case ['marks']) {
+      if (request.method == 'POST') {
+        final Map<String, Object?> body;
+        try {
+          final raw = await utf8.decodeStream(request);
+          body = raw.trim().isEmpty
+              ? const {}
+              : (jsonDecode(raw) as Map).cast<String, Object?>();
+        } catch (_) {
+          send(
+            ApiResponse.error(
+              'body must be a JSON object',
+              status: 400,
+              text: text,
+            ),
+          );
+          return;
+        }
+        final label = (body['label'] ?? query['label'] ?? '').toString();
+        final mark = await _placeMark(id, label);
+        if (mark == null) {
+          send(
+            ApiResponse.error('unknown session $id', status: 404, text: text),
+          );
+          return;
+        }
+        send(
+          text
+              ? ApiResponse.text(
+                  'mark #${mark.seq} +${formatClockShort(mark.t)} ${mark.label}'
+                      .trimRight(),
+                )
+              : ApiResponse.json(mark.toJson()),
+        );
+        return;
+      }
+      final marks = await marksById(id);
+      if (marks == null) {
+        send(ApiResponse.error('unknown session $id', status: 404, text: text));
+        return;
+      }
+      send(
+        text
+            ? ApiResponse.text(
+                marks.isEmpty
+                    ? '(no marks)'
+                    : [
+                        for (final m in marks)
+                          'mark #${m.seq} +${formatClockShort(m.t)} ${m.label}'
+                              .trimRight(),
+                      ].join('\n'),
+              )
+            : ApiResponse.json([for (final m in marks) m.toJson()]),
+      );
+      return;
+    }
+
+    final model = await modelById(id);
+    if (model == null) {
+      send(ApiResponse.error('unknown session $id', status: 404, text: text));
+      return;
+    }
+    switch (rest) {
+      case ['overview']:
+        send(overviewResponse(model, text: text));
+      case ['events']:
+        final EventQuery q;
+        try {
+          q = EventQuery.parse(query);
+        } on ApiError catch (e) {
+          send(ApiResponse.error(e.message, status: 400, text: text));
+          return;
+        }
+        final live = _live[id];
+        if (q.follow && live != null) await _follow(live, q);
+        send(
+          eventsResponse(model, q, text: text, live: live?.connected ?? false),
+        );
+      case ['dispatches', final dispatchId]:
+        send(dispatchResponse(model, dispatchId, text: text));
+      case ['state']:
+        send(stateResponse(model, query, text: text));
+      case ['errors']:
+        send(errorsResponse(model, query, text: text));
+      default:
+        send(ApiResponse.error('not found', status: 404, text: text));
+    }
+  }
+
+  /// Long-poll: returns once [EventQuery.idleMs] passed without a new
+  /// event on the session (after at least one event past the cursor), or
+  /// at [EventQuery.timeoutMs], or when the app disconnects.
+  Future<void> _follow(_LiveSession session, EventQuery q) async {
+    final deadline = DateTime.now().add(Duration(milliseconds: q.timeoutMs));
+    final idle = Duration(milliseconds: q.idleMs);
+    while (session.connected) {
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) return;
+      final hasEvents = q.run(session.model).events.isNotEmpty;
+      final wait = hasEvents && idle < remaining ? idle : remaining;
+      final changed = await Future.any<bool>([
+        session.changes.first.then((_) => true),
+        Future<void>.delayed(wait).then((_) => false),
+      ]);
+      // The wait elapsed: idle with events, or the deadline.
+      if (!changed) return;
+    }
+  }
+
+  Future<Mark?> _placeMark(String id, String label) async {
+    final now = DateTime.now().toUtc();
+    final live = _live[id];
+    if (live != null) {
+      final model = live.model;
+      final t = live.connected
+          ? now.difference(model.header.startedAt).inMicroseconds
+          : model.endT;
+      final mark = Mark(
+        seq: model.lastSeq,
+        t: t < model.endT ? model.endT : t,
+        label: label,
+        at: now,
+      );
+      live.marks.add(mark);
+      final file = live.file;
+      if (file != null) MarkStore.write(file, live.marks);
+      return mark;
+    }
+    final file = await store.fileById(id);
+    if (file == null || !await file.exists()) return null;
+    final model = await modelById(id);
+    if (model == null) return null;
+    final marks = [...MarkStore.read(file)];
+    final mark = Mark(seq: model.lastSeq, t: model.endT, label: label, at: now);
+    marks.add(mark);
+    MarkStore.write(file, marks);
+    return mark;
+  }
+
+  final Map<String, _CachedModel> _fileModels = {};
 
   void _json(HttpResponse response, Object? body, {int status = 200}) {
     response.statusCode = status;
@@ -380,6 +589,7 @@ class DevtoolsServer {
     session.socket = null;
     session.connected = false;
     session.endedAt = DateTime.now().toUtc();
+    session.notifyDisconnected();
     _flushBroadcast(session);
     unawaited(session.writer?.flush());
     _broadcastAll({'type': 'session-ended', 'sessionId': session.header.id});
@@ -493,11 +703,25 @@ class DevtoolsServer {
 }
 
 class _LiveSession {
-  _LiveSession({required this.header, required this.socket});
+  _LiveSession({required this.header, required this.socket})
+    : model = SessionModel(header);
 
   final TraceHeader header;
   final List<TraceEvent> events = [];
   final List<TraceEvent> pendingBroadcast = [];
+
+  /// The derived model, applied as events arrive (what the query routes
+  /// read).
+  final SessionModel model;
+
+  /// Marks placed on this session (mirrored to the sidecar when
+  /// persisted).
+  final List<Mark> marks = [];
+
+  /// Fires on every appended event and on disconnection (long-polls wait
+  /// on it).
+  final StreamController<void> _changes = StreamController.broadcast();
+  Stream<void> get changes => _changes.stream;
   int lastSeq = 0;
   bool connected = true;
   DateTime? endedAt;
@@ -509,8 +733,10 @@ class _LiveSession {
   void append(TraceEvent event) {
     events.add(event);
     lastSeq = event.seq;
+    model.apply([event]);
     pendingBroadcast.add(event);
     writer?.writeLine(TraceCodec.encodeEventLine(event));
+    _changes.add(null);
   }
 
   /// Seeds the session with events already on disk (a resumed recording):
@@ -518,7 +744,12 @@ class _LiveSession {
   void restore(List<TraceEvent> restored) {
     events.addAll(restored);
     if (restored.isNotEmpty) lastSeq = restored.last.seq;
+    model.apply(restored);
+    if (file != null) marks.addAll(MarkStore.read(file!));
   }
+
+  /// Wakes the long-polls (the app went away).
+  void notifyDisconnected() => _changes.add(null);
 
   Trace get trace => Trace(header: header, events: events);
 
@@ -538,6 +769,12 @@ class _LiveSession {
     path: file?.path,
   );
 }
+
+class const _CachedModel({
+  required final SessionModel model,
+  required final DateTime modified,
+  required final int size,
+});
 
 class _ViewerClient {
   _ViewerClient(this.socket);

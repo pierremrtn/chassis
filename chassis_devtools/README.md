@@ -51,7 +51,7 @@ dart run chassis_devtools:viewer [options] [trace files...]
 
 Apps speak NDJSON on `/ws/app` — the trace's header line, then one event per frame (`chassis_telemetry/TRACE_FORMAT.md`). The server resumes a session by id when the app reconnects.
 
-Browsers use REST (`GET /api/sessions`, `GET /api/sessions/:id`, `GET /api/map`, `GET /api/health`) and JSON messages on `/ws/viewer`:
+Browsers use REST (`GET /api/sessions`, `GET /api/sessions/:id`, `GET /api/map`, `GET /api/health`) and JSON messages on `/ws/viewer`; the query CLI (and any other client) uses the **session query routes** below.
 
 | direction | message |
 |---|---|
@@ -59,6 +59,17 @@ Browsers use REST (`GET /api/sessions`, `GET /api/sessions/:id`, `GET /api/map`,
 | viewer → server | `{"type":"subscribe","sessionId","afterSeq"}` — then the server sends `{"type":"session","sessionId","live","header","eventCount"}` and `{"type":"events","sessionId","events":[...]}` batches (backlog after `afterSeq`, then live) |
 | viewer → server | `{"type":"unsubscribe","sessionId"}`, `{"type":"ping"}` → `{"type":"pong"}` |
 | server → all viewers | `{"type":"session-started","session"}`, `{"type":"session-ended","sessionId"}`, `{"type":"sessions"}` (the list changed — refetch) |
+
+Session query routes — JSON by default, compact text with `Accept: text/plain` (or `?format=text`); `:id` is a live session id or a `file:<name>` id from `/api/sessions`:
+
+| route | answers |
+|---|---|
+| `GET /api/sessions/:id/overview` | the session digest: ViewModels, messages with counts and median durations, policy outcomes, errors |
+| `GET /api/sessions/:id/events?afterSeq=&kind=a,b&vm=Type[#id]&dispatchId=&from=&to=&limit=` | events after the cursor, filtered; `hasMore` + `nextAfterSeq` to continue. `&follow=1&idle=<ms>&timeout=<ms>` long-polls a live session: the response comes once `idle` ms passed without a new event (after at least one past the cursor), at `timeout`, or when the app disconnects |
+| `GET /api/sessions/:id/dispatches/:dispatchId` | the causal chain of one flow: steps with the time between them, params, result or last emission, the state changes and events it caused |
+| `GET /api/sessions/:id/state?vm=Type[#id]&seq=\|t=&diff=1` | the ViewModel's state at that instant (default: now), with the previous snapshot and the diff |
+| `GET /api/sessions/:id/errors?afterSeq=` | every `AsyncError` result or emission, each with its chain |
+| `POST /api/sessions/:id/marks` `{"label"}` · `GET …/marks` | places / lists marks — cursors `{seq, t, label, at}` stored next to the recording (`<trace>.marks.json`), never in the trace |
 
 This package is part of the Chassis framework — start with the **[chassis package](https://pub.dev/packages/chassis)** or the **[documentation](https://pierremrtn.github.io/chassis/)**.
 
