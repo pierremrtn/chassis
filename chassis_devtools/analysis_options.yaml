@@ -1,0 +1,13 @@
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
+    - ui/**
+include:
+  - package:lints/recommended.yaml
+  - ../analysis_options.yaml

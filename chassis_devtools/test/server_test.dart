@@ -1,0 +1,426 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:chassis_devtools/chassis_devtools.dart';
+import 'package:chassis_telemetry/trace.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+final header = TraceHeader(
+  id: 'live-1',
+  startedAt: DateTime.utc(2026, 8, 23, 12),
+  app: 'evolveme',
+  environment: 'preprod',
+  handlers: const [
+    TraceHandler(
+      message: 'LogMealCommand',
+      handler: 'LogMealHandler',
+      kind: 'command',
+    ),
+  ],
+);
+
+TraceEvent event(int seq) => TraceEvent(
+  seq: seq,
+  t: seq * 1000,
+  kind: TraceEventKind.custom,
+  data: {'name': 'e$seq', 'data': <String, Object?>{}},
+);
+
+/// A browser-side client of the viewer protocol.
+class ViewerClient {
+  ViewerClient(this.socket) {
+    socket.listen((data) {
+      final json = (jsonDecode(data as String) as Map).cast<String, Object?>();
+      messages.add(json);
+      _controller.add(json);
+    });
+  }
+
+  final WebSocket socket;
+  final List<Map<String, Object?>> messages = [];
+  final StreamController<Map<String, Object?>> _controller =
+      StreamController.broadcast();
+
+  static Future<ViewerClient> connect(Uri base) async => ViewerClient(
+    await WebSocket.connect('${base.replace(scheme: 'ws')}ws/viewer'),
+  );
+
+  Future<Map<String, Object?>> next(String type) => _controller.stream
+      .firstWhere((m) => m['type'] == type)
+      .timeout(const Duration(seconds: 5));
+
+  void send(Map<String, Object?> message) => socket.add(jsonEncode(message));
+
+  Future<void> close() => socket.close();
+}
+
+Future<Object?> getJson(Uri url) async {
+  final client = HttpClient();
+  try {
+    final request = await client.getUrl(url);
+    final response = await request.close();
+    final body = await utf8.decodeStream(response);
+    if (response.statusCode != 200) {
+      throw HttpException('${response.statusCode}: $body', uri: url);
+    }
+    return jsonDecode(body);
+  } finally {
+    client.close();
+  }
+}
+
+Future<(int, String, String?)> get(Uri url) async {
+  final client = HttpClient();
+  try {
+    final request = await client.getUrl(url);
+    final response = await request.close();
+    final body = await utf8.decodeStream(response);
+    return (response.statusCode, body, response.headers.contentType?.mimeType);
+  } finally {
+    client.close();
+  }
+}
+
+void main() {
+  late Directory tmp;
+  late DevtoolsServer server;
+  late Uri base;
+
+  setUp(() async {
+    tmp = Directory.systemTemp.createTempSync('chassis_server');
+    server = DevtoolsServer(
+      store: TraceStore(directory: Directory(p.join(tmp.path, 'traces'))),
+      uiDirectory: Directory(p.join(tmp.path, 'ui')),
+      broadcastLatency: const Duration(milliseconds: 5),
+    );
+    await server.start(port: 0);
+    base = server.url;
+  });
+
+  tearDown(() async {
+    await server.stop();
+    tmp.deleteSync(recursive: true);
+  });
+
+  Future<WebSocket> connectApp() =>
+      WebSocket.connect('${base.replace(scheme: 'ws')}ws/app');
+
+  test('health and an empty session list', () async {
+    final health = await getJson(base.resolve('/api/health')) as Map;
+    expect(health['ok'], isTrue);
+    expect(health['protocol'], viewerProtocolVersion);
+    expect(await getJson(base.resolve('/api/sessions')), isEmpty);
+  });
+
+  test('serves a placeholder page when the UI is not built', () async {
+    final (status, body, mime) = await get(base);
+    expect(status, 200);
+    expect(mime, 'text/html');
+    expect(body, contains('npm run build'));
+  });
+
+  test('serves the UI build with SPA fallback and cache headers', () async {
+    final ui = Directory(p.join(tmp.path, 'ui'))..createSync();
+    File(p.join(ui.path, 'index.html')).writeAsStringSync('<h1>viewer</h1>');
+    Directory(p.join(ui.path, 'assets')).createSync();
+    File(p.join(ui.path, 'assets', 'app-abc.js')).writeAsStringSync('1');
+    expect((await get(base)).$2, '<h1>viewer</h1>');
+    expect((await get(base.resolve('/session/42'))).$2, '<h1>viewer</h1>');
+    final (status, body, mime) = await get(base.resolve('/assets/app-abc.js'));
+    expect(status, 200);
+    expect(body, '1');
+    expect(mime, 'text/javascript');
+  });
+
+  test(
+    'an app session is held, listed, served, persisted, and relayed',
+    () async {
+      final viewer = await ViewerClient.connect(base);
+      await viewer.next('hello');
+
+      final app = await connectApp();
+      app.add(TraceCodec.encodeHeaderLine(header));
+      await viewer.next('session-started');
+
+      // Listed as live.
+      var sessions = await getJson(base.resolve('/api/sessions')) as List;
+      expect(sessions, hasLength(1));
+      expect((sessions.single as Map)['id'], 'live-1');
+      expect((sessions.single as Map)['live'], isTrue);
+      expect((sessions.single as Map)['source'], 'live');
+
+      // Subscribe before events: the viewer gets the session then batches.
+      viewer.send({'type': 'subscribe', 'sessionId': 'live-1', 'afterSeq': 0});
+      final session = await viewer.next('session');
+      expect(session['live'], isTrue);
+      expect((session['header'] as Map)['app'], 'evolveme');
+
+      app.add(TraceCodec.encodeEventLine(event(1)));
+      app.add(TraceCodec.encodeEventLine(event(2)));
+      final batch = await viewer.next('events');
+      final seqs = [for (final e in batch['events'] as List) (e as Map)['seq']];
+      expect(seqs, isNotEmpty);
+      // Both events arrive (possibly in one or two batches).
+      if (seqs.length == 1) {
+        final second = await viewer.next('events');
+        seqs.addAll([
+          for (final e in second['events'] as List) (e as Map)['seq'],
+        ]);
+      }
+      expect(seqs, [1, 2]);
+
+      // Snapshot over REST.
+      final doc = await getJson(base.resolve('/api/sessions/live-1')) as Map;
+      expect(doc['format'], 'chassis-trace');
+      expect((doc['events'] as List), hasLength(2));
+
+      // The app goes away: ended, still listed (in memory), persisted to disk.
+      await app.close();
+      final ended = await viewer.next('session-ended');
+      expect(ended['sessionId'], 'live-1');
+      sessions = await getJson(base.resolve('/api/sessions')) as List;
+      expect(
+        sessions,
+        hasLength(1),
+        reason: 'its own file is not listed twice',
+      );
+      expect((sessions.single as Map)['live'], isFalse);
+      expect((sessions.single as Map)['endedAt'], isNotNull);
+
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      final files = Directory(p.join(tmp.path, 'traces')).listSync();
+      expect(files, hasLength(1));
+      final persisted = TraceCodec.decode(
+        (files.single as File).readAsStringSync(),
+      );
+      expect(persisted.header.id, 'live-1');
+      expect(persisted.events.map((e) => e.seq), [1, 2]);
+      expect(p.basename(files.single.path), endsWith('.chassis-trace.ndjson'));
+      expect(p.basename(files.single.path), contains('evolveme'));
+
+      await viewer.close();
+    },
+  );
+
+  test('a reconnecting app resumes its session without duplicates', () async {
+    final app1 = await connectApp();
+    app1.add(TraceCodec.encodeHeaderLine(header));
+    app1.add(TraceCodec.encodeEventLine(event(1)));
+    app1.add(TraceCodec.encodeEventLine(event(2)));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await app1.close();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    final app2 = await connectApp();
+    app2.add(TraceCodec.encodeHeaderLine(header));
+    app2.add(TraceCodec.encodeEventLine(event(2))); // re-sent: ignored
+    app2.add(TraceCodec.encodeEventLine(event(3)));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    final doc = await getJson(base.resolve('/api/sessions/live-1')) as Map;
+    expect(
+      [for (final e in doc['events'] as List) (e as Map)['seq']],
+      [1, 2, 3],
+    );
+    expect(server.liveSessions.single.live, isTrue);
+    await app2.close();
+  });
+
+  test(
+    'an app reconnecting after a server restart resumes its recording',
+    () async {
+      // Session recorded by a first server process.
+      final app1 = await connectApp();
+      app1.add(TraceCodec.encodeHeaderLine(header));
+      app1.add(TraceCodec.encodeEventLine(event(1)));
+      app1.add(TraceCodec.encodeEventLine(event(2)));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await app1.close();
+      await server.stop();
+      final recording = Directory(p.join(tmp.path, 'traces'))
+          .listSync()
+          .whereType<File>()
+          .single;
+
+      // A new server process on the same recordings directory.
+      server = DevtoolsServer(
+        store: TraceStore(directory: Directory(p.join(tmp.path, 'traces'))),
+        uiDirectory: Directory(p.join(tmp.path, 'ui')),
+        broadcastLatency: const Duration(milliseconds: 5),
+      );
+      await server.start(port: 0);
+      base = server.url;
+
+      // The app is still up: it reconnects and re-sends its header.
+      final app2 = await connectApp();
+      app2.add(TraceCodec.encodeHeaderLine(header));
+      app2.add(TraceCodec.encodeEventLine(event(2))); // re-sent: ignored
+      app2.add(TraceCodec.encodeEventLine(event(3)));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await app2.close();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      // History and new events in one session, one header on disk.
+      final doc = await getJson(base.resolve('/api/sessions/live-1')) as Map;
+      expect(
+        [for (final e in doc['events'] as List) (e as Map)['seq']],
+        [1, 2, 3],
+      );
+      final lines = recording
+          .readAsLinesSync()
+          .where((l) => l.trim().isNotEmpty)
+          .toList();
+      expect(lines.where((l) => l.contains('"format"')), hasLength(1));
+      expect(TraceCodec.decode(lines.join('\n')).events, hasLength(3));
+      // Listed once, as the live session (its file is not listed twice).
+      final sessions = await getJson(base.resolve('/api/sessions')) as List;
+      expect(sessions, hasLength(1));
+      expect((sessions.single as Map)['id'], 'live-1');
+    },
+  );
+
+  test(
+    'a viewer subscribing late receives the backlog after afterSeq',
+    () async {
+      final app = await connectApp();
+      app.add(TraceCodec.encodeHeaderLine(header));
+      for (var i = 1; i <= 5; i++) {
+        app.add(TraceCodec.encodeEventLine(event(i)));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final viewer = await ViewerClient.connect(base);
+      await viewer.next('hello');
+      viewer.send({'type': 'subscribe', 'sessionId': 'live-1', 'afterSeq': 3});
+      final batch = await viewer.next('events');
+      expect(
+        [for (final e in batch['events'] as List) (e as Map)['seq']],
+        [4, 5],
+      );
+
+      viewer.send({'type': 'subscribe', 'sessionId': 'nope'});
+      final error = await viewer.next('error');
+      expect(error['sessionId'], 'nope');
+      await viewer.close();
+      await app.close();
+    },
+  );
+
+  test('an unsupported trace version closes the app socket', () async {
+    final app = await connectApp();
+    final closed = Completer<void>();
+    app.listen((_) {}, onDone: closed.complete);
+    app.add('{"format":"chassis-trace","version":99,"session":{}}');
+    await closed.future.timeout(const Duration(seconds: 5));
+    expect(app.closeCode, WebSocketStatus.unsupportedData);
+  });
+
+  test('trace files are listed, served raw, and resolved by id', () async {
+    final dir = Directory(p.join(tmp.path, 'traces'))..createSync();
+    final file = File(p.join(dir.path, 'old.chassis-trace.json'));
+    final trace = Trace(
+      header: TraceHeader(
+        id: 'file-session',
+        startedAt: DateTime.utc(2026, 8, 20),
+        app: 'evolveme',
+        device: 'iPhone SE',
+      ),
+      events: [event(1), event(2), event(3)],
+    );
+    file.writeAsStringSync(TraceCodec.encodeJson(trace));
+    File(p.join(dir.path, 'notes.txt')).writeAsStringSync('ignored');
+
+    final sessions = await getJson(base.resolve('/api/sessions')) as List;
+    expect(sessions, hasLength(1));
+    final summary = sessions.single as Map;
+    expect(summary['id'], 'file:old.chassis-trace.json');
+    expect(summary['source'], 'file');
+    expect(summary['eventCount'], 3);
+    expect(summary['durationUs'], 3000);
+    expect(summary['device'], 'iPhone SE');
+
+    final (status, body, mime) = await get(
+      base.resolve('/api/sessions/file:old.chassis-trace.json'),
+    );
+    expect(status, 200);
+    expect(mime, 'application/json');
+    expect(TraceCodec.decode(body).events, hasLength(3));
+
+    expect((await get(base.resolve('/api/sessions/file:missing'))).$1, 404);
+  });
+
+  test('a recording with a repeated header still lists and opens', () async {
+    // Written by a viewer restarted mid-session before resume existed.
+    final dir = Directory(p.join(tmp.path, 'traces'))..createSync();
+    File(p.join(dir.path, 'twice.chassis-trace.ndjson')).writeAsStringSync(
+      '${TraceCodec.encodeHeaderLine(header)}\n'
+      '${TraceCodec.encodeEventLine(event(1))}\n'
+      '${TraceCodec.encodeHeaderLine(header)}\n'
+      '${TraceCodec.encodeEventLine(event(2))}\n',
+    );
+    final sessions = await getJson(base.resolve('/api/sessions')) as List;
+    expect((sessions.single as Map)['eventCount'], 2);
+  });
+
+  test('an unreadable file is skipped, the listing survives', () async {
+    final dir = Directory(p.join(tmp.path, 'traces'))..createSync();
+    File(p.join(dir.path, 'bad.chassis-trace.ndjson')).writeAsStringSync(
+      '${TraceCodec.encodeHeaderLine(header)}\n'
+      '{"t":1,"kind":"custom"}\n', // an event without seq
+    );
+    File(p.join(dir.path, 'good.chassis-trace.ndjson')).writeAsStringSync(
+      '${TraceCodec.encodeHeaderLine(header)}\n'
+      '${TraceCodec.encodeEventLine(event(1))}\n',
+    );
+    final sessions = await getJson(base.resolve('/api/sessions')) as List;
+    expect(
+      [for (final s in sessions) (s as Map)['fileName']],
+      ['good.chassis-trace.ndjson'],
+    );
+  });
+
+  test('explicit files given on the command line are listed too', () async {
+    final extra = File(p.join(tmp.path, 'given.chassis-trace.ndjson'));
+    extra.writeAsStringSync(
+      '${TraceCodec.encodeHeaderLine(header)}\n'
+      '${TraceCodec.encodeEventLine(event(1))}\n',
+    );
+    final store = TraceStore(directory: null, files: [extra]);
+    final list = await store.list();
+    expect(list.single.fileName, 'given.chassis-trace.ndjson');
+    expect(list.single.eventCount, 1);
+    expect(await store.fileById(list.single.id), isNotNull);
+  });
+
+  test('prune removes recordings older than the retention', () async {
+    final dir = Directory(p.join(tmp.path, 'traces'))..createSync();
+    final old = File(p.join(dir.path, 'old.chassis-trace.ndjson'))
+      ..writeAsStringSync(TraceCodec.encodeHeaderLine(header));
+    old.setLastModifiedSync(DateTime.now().subtract(const Duration(days: 40)));
+    File(p.join(dir.path, 'new.chassis-trace.ndjson'))
+        .writeAsStringSync(TraceCodec.encodeHeaderLine(header));
+    final deleted = await server.store.prune();
+    expect(deleted, 1);
+    expect(old.existsSync(), isFalse);
+  });
+
+  test('/api/map serves the configured map or 404', () async {
+    expect((await get(base.resolve('/api/map'))).$1, 404);
+    final mapFile = File(p.join(tmp.path, 'map.json'))
+      ..writeAsStringSync('{"nodes":[]}');
+    final withMap = DevtoolsServer(
+      store: TraceStore(directory: null),
+      mapFile: mapFile,
+    );
+    await withMap.start(port: 0);
+    try {
+      final (status, body, _) = await get(withMap.url.resolve('/api/map'));
+      expect(status, 200);
+      expect(body, '{"nodes":[]}');
+    } finally {
+      await withMap.stop();
+    }
+  });
+}

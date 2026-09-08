@@ -1,0 +1,576 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:chassis_devtools/src/server/session_summary.dart';
+import 'package:chassis_devtools/src/server/trace_store.dart';
+import 'package:chassis_devtools/src/sinks/ndjson_writer.dart';
+import 'package:chassis_telemetry/trace.dart';
+import 'package:path/path.dart' as p;
+
+/// Version of the viewer protocol spoken on `/ws/viewer`.
+const int viewerProtocolVersion = 1;
+
+/// Version of this package, reported by `/api/health`. Kept in sync with
+/// `pubspec.yaml` by hand.
+const String chassisDevtoolsVersion = '0.1.0';
+
+/// The local server behind `dart run chassis_devtools:viewer`.
+///
+/// - serves the viewer UI (a static build) on `/`;
+/// - accepts apps on `/ws/app` (NDJSON frames from a `LiveSink`), holds
+///   each live session in memory, persists it to the recordings directory
+///   as it arrives, and relays it to browsers;
+/// - serves browsers on `/ws/viewer` (JSON messages: `subscribe` to a
+///   session, receive `events` batches and list changes) and over REST
+///   (`/api/sessions`, `/api/sessions/:id`, `/api/map`, `/api/health`).
+///
+/// Everything stays on the machine: it binds to loopback by default.
+class DevtoolsServer {
+  DevtoolsServer({
+    required this.store,
+    this.uiDirectory,
+    this.persist = true,
+    this.mapFile,
+    this.broadcastLatency = const Duration(milliseconds: 25),
+  });
+
+  /// Recorded traces (listing, persistence of live sessions).
+  final TraceStore store;
+
+  /// The built viewer (`index.html` + `assets/`). When null or without an
+  /// `index.html`, a placeholder page is served and the API still works.
+  final Directory? uiDirectory;
+
+  /// Whether live sessions are written to the recordings directory.
+  final bool persist;
+
+  /// A static map (`map.json` from `chassis_builder`) served on `/api/map`.
+  final File? mapFile;
+
+  /// How long events coalesce before a batch is pushed to browsers.
+  final Duration broadcastLatency;
+
+  HttpServer? _http;
+  final Map<String, _LiveSession> _live = {};
+  final Set<_ViewerClient> _viewers = {};
+
+  /// The bound address, once started.
+  Uri get url {
+    final server = _http;
+    if (server == null) throw StateError('server not started');
+    final host = server.address.isLoopback
+        ? '127.0.0.1'
+        : server.address.address;
+    return Uri.parse('http://$host:${server.port}/');
+  }
+
+  /// The bound port, once started.
+  int get port => _http!.port;
+
+  /// Live sessions held in memory, newest first.
+  List<SessionSummary> get liveSessions {
+    final list = [for (final s in _live.values) s.summary];
+    list.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    return list;
+  }
+
+  /// Binds and starts serving. [port] 0 picks a free port.
+  Future<void> start({String host = '127.0.0.1', int port = 9137}) async {
+    if (_http != null) throw StateError('server already started');
+    final server = await HttpServer.bind(host, port);
+    _http = server;
+    unawaited(store.prune());
+    server.listen((request) {
+      _handle(request).catchError((Object error, StackTrace stack) {
+        stderr.writeln('[chassis_devtools] ${request.uri}: $error\n$stack');
+        try {
+          request.response
+            ..statusCode = HttpStatus.internalServerError
+            ..close();
+        } catch (_) {}
+      });
+    }, onError: (Object error) => stderr.writeln('[chassis_devtools] $error'));
+  }
+
+  /// Closes every socket, flushes recordings, and stops listening.
+  Future<void> stop() async {
+    final server = _http;
+    if (server == null) return;
+    _http = null;
+    for (final viewer in _viewers.toList()) {
+      await viewer.socket.close();
+    }
+    _viewers.clear();
+    for (final session in _live.values) {
+      await session.socket?.close();
+      await session.writer?.close();
+    }
+    await server.close(force: true);
+  }
+
+  // ── Routing ─────────────────────────────────────────────────────────────
+
+  Future<void> _handle(HttpRequest request) async {
+    final path = request.uri.path;
+    if (WebSocketTransformer.isUpgradeRequest(request)) {
+      switch (path) {
+        case '/ws/app':
+          final socket = await WebSocketTransformer.upgrade(request);
+          _handleApp(socket);
+          return;
+        case '/ws/viewer':
+          final socket = await WebSocketTransformer.upgrade(request);
+          _handleViewer(socket);
+          return;
+        default:
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+          return;
+      }
+    }
+    if (path.startsWith('/api/')) {
+      await _handleApi(request);
+      return;
+    }
+    await _serveStatic(request);
+  }
+
+  Future<void> _handleApi(HttpRequest request) async {
+    final response = request.response;
+    response.headers.set('Access-Control-Allow-Origin', '*');
+    response.headers.set('Cache-Control', 'no-store');
+    if (request.method == 'OPTIONS') {
+      response.headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+      response.headers.set('Access-Control-Allow-Headers', '*');
+      await response.close();
+      return;
+    }
+    final segments = request.uri.pathSegments; // ['api', ...]
+    switch (segments) {
+      case ['api', 'health']:
+        _json(response, {
+          'ok': true,
+          'version': chassisDevtoolsVersion,
+          'protocol': viewerProtocolVersion,
+          'liveSessions': _live.values.where((s) => s.connected).length,
+          'recordings': store.directory?.path,
+        });
+      case ['api', 'sessions']:
+        final writing = {
+          for (final s in _live.values)
+            if (s.file != null) s.file!.path,
+        };
+        final files = await store.list(exclude: writing);
+        _json(response, [
+          for (final s in liveSessions) s.toJson(),
+          for (final s in files) s.toJson(),
+        ]);
+      case ['api', 'sessions', final id]:
+        final live = _live[id];
+        if (live != null) {
+          response.headers.contentType = ContentType.json;
+          response.write(TraceCodec.encodeJson(live.trace));
+          await response.close();
+          return;
+        }
+        final file = await store.fileById(id);
+        if (file == null || !await file.exists()) {
+          _json(response, {'error': 'unknown session $id'}, status: 404);
+          return;
+        }
+        response.headers.contentType = ContentType.parse(
+          TraceStore.contentTypeFor(file.path),
+        );
+        await response.addStream(file.openRead());
+        await response.close();
+      case ['api', 'map']:
+        final map = mapFile;
+        if (map == null || !await map.exists()) {
+          _json(response, {'error': 'no static map configured'}, status: 404);
+          return;
+        }
+        response.headers.contentType = ContentType.json;
+        await response.addStream(map.openRead());
+        await response.close();
+      default:
+        _json(response, {'error': 'not found'}, status: 404);
+    }
+  }
+
+  void _json(HttpResponse response, Object? body, {int status = 200}) {
+    response.statusCode = status;
+    response.headers.contentType = ContentType.json;
+    response.write(jsonEncode(body));
+    response.close();
+  }
+
+  // ── Static UI ───────────────────────────────────────────────────────────
+
+  static const Map<String, String> _mimeTypes = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.ico': 'image/x-icon',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.ttf': 'font/ttf',
+    '.map': 'application/json',
+    '.txt': 'text/plain; charset=utf-8',
+    '.wasm': 'application/wasm',
+  };
+
+  Future<void> _serveStatic(HttpRequest request) async {
+    final response = request.response;
+    final dir = uiDirectory;
+    if (dir == null || !await File(p.join(dir.path, 'index.html')).exists()) {
+      response.headers.contentType = ContentType.html;
+      response.write(_placeholderPage);
+      await response.close();
+      return;
+    }
+    var relative = Uri.decodeComponent(request.uri.path);
+    if (relative == '/' || relative.isEmpty) relative = '/index.html';
+    // Keep the request inside the UI directory.
+    final normalized = p.normalize(relative);
+    if (normalized.contains('..')) {
+      response.statusCode = HttpStatus.forbidden;
+      await response.close();
+      return;
+    }
+    var file = File(p.join(dir.path, normalized.substring(1)));
+    if (!await file.exists()) {
+      // SPA fallback for client-side routes.
+      file = File(p.join(dir.path, 'index.html'));
+      if (!await file.exists()) {
+        response.statusCode = HttpStatus.notFound;
+        await response.close();
+        return;
+      }
+    }
+    final ext = p.extension(file.path);
+    response.headers.set(
+      HttpHeaders.contentTypeHeader,
+      _mimeTypes[ext] ?? 'application/octet-stream',
+    );
+    final hashed = normalized.startsWith('/assets/');
+    response.headers.set(
+      HttpHeaders.cacheControlHeader,
+      hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    );
+    await response.addStream(file.openRead());
+    await response.close();
+  }
+
+  static const String _placeholderPage = '''
+<!doctype html>
+<html><head><meta charset="utf-8"><title>chassis viewer</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;background:#0f1117;color:#d6d9e0;max-width:40rem;margin:4rem auto;padding:0 1rem}code{font-family:ui-monospace,monospace;color:#8fd3ff}</style>
+</head><body>
+<h1>chassis viewer</h1>
+<p>The server is running, but the viewer UI is not built. From the chassis repository:</p>
+<pre><code>cd viewer &amp;&amp; npm install &amp;&amp; npm run build</code></pre>
+<p>The build lands in <code>chassis_devtools/ui/</code>; restart <code>dart run chassis_devtools:viewer</code>.</p>
+<p>The API is live meanwhile: <a href="/api/sessions">/api/sessions</a>, <a href="/api/health">/api/health</a>.</p>
+</body></html>
+''';
+
+  // ── App socket: NDJSON in ───────────────────────────────────────────────
+
+  void _handleApp(WebSocket socket) {
+    _LiveSession? session;
+    socket.listen(
+      (Object? data) {
+        if (data is! String) return;
+        for (final line in const LineSplitter().convert(data)) {
+          if (line.trim().isEmpty) continue;
+          final Map<String, Object?> json;
+          try {
+            json = (jsonDecode(line) as Map).cast<String, Object?>();
+          } catch (_) {
+            continue; // not JSON: ignore the line, keep the socket
+          }
+          if (json.containsKey('format')) {
+            try {
+              TraceCodec.checkFormat(json);
+            } on FormatException catch (e) {
+              socket.close(WebSocketStatus.unsupportedData, e.message);
+              return;
+            }
+            final header = TraceHeader.fromJson(
+              (json['session'] as Map).cast<String, Object?>(),
+            );
+            session = _openSession(header, socket);
+            continue;
+          }
+          final current = session;
+          if (current == null) continue; // events before a header: dropped
+          final TraceEvent event;
+          try {
+            event = TraceEvent.fromJson(json);
+          } catch (_) {
+            continue;
+          }
+          if (event.seq <= current.lastSeq) continue; // resumed duplicate
+          current.append(event);
+          _scheduleBroadcast(current);
+        }
+      },
+      onDone: () => _closeSession(session, socket),
+      onError: (Object _) => _closeSession(session, socket),
+      cancelOnError: true,
+    );
+  }
+
+  _LiveSession _openSession(TraceHeader header, WebSocket socket) {
+    final existing = _live[header.id];
+    if (existing != null) {
+      // The app reconnected: resume the same session.
+      existing.socket = socket;
+      existing.connected = true;
+      existing.endedAt = null;
+      _broadcastAll({'type': 'sessions'});
+      return existing;
+    }
+    final session = _LiveSession(header: header, socket: socket);
+    if (persist && store.directory != null) {
+      final file = store.fileFor(header);
+      session.file = file;
+      // The file may already exist: the app outlived a previous viewer
+      // process and reconnected. Resume it — its events are the session's
+      // history, and the header is already on disk.
+      final restored = _restoreRecording(file);
+      session.writer = NdjsonWriter(file: file);
+      if (restored != null) {
+        session.restore(restored);
+      } else {
+        session.writer!.writeLine(TraceCodec.encodeHeaderLine(header));
+      }
+    }
+    _live[header.id] = session;
+    _broadcastAll({
+      'type': 'session-started',
+      'session': session.summary.toJson(),
+    });
+    _broadcastAll({'type': 'sessions'});
+    return session;
+  }
+
+  /// The events of an existing recording, null when there is none (or it
+  /// cannot be read — the session then starts a fresh header in the file;
+  /// readers skip repeated header lines).
+  List<TraceEvent>? _restoreRecording(File file) {
+    if (!file.existsSync()) return null;
+    try {
+      return TraceCodec.decode(file.readAsStringSync()).events;
+    } on FormatException {
+      return null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  void _closeSession(_LiveSession? session, WebSocket socket) {
+    if (session == null || !identical(session.socket, socket)) return;
+    session.socket = null;
+    session.connected = false;
+    session.endedAt = DateTime.now().toUtc();
+    _flushBroadcast(session);
+    unawaited(session.writer?.flush());
+    _broadcastAll({'type': 'session-ended', 'sessionId': session.header.id});
+    _broadcastAll({'type': 'sessions'});
+  }
+
+  void _scheduleBroadcast(_LiveSession session) {
+    session.broadcastTimer ??= Timer(broadcastLatency, () {
+      session.broadcastTimer = null;
+      _flushBroadcast(session);
+    });
+  }
+
+  void _flushBroadcast(_LiveSession session) {
+    session.broadcastTimer?.cancel();
+    session.broadcastTimer = null;
+    if (session.pendingBroadcast.isEmpty) return;
+    final batch = [for (final e in session.pendingBroadcast) e.toJson()];
+    session.pendingBroadcast.clear();
+    final message = jsonEncode({
+      'type': 'events',
+      'sessionId': session.header.id,
+      'events': batch,
+    });
+    for (final viewer in _viewers) {
+      if (viewer.subscriptions.contains(session.header.id)) {
+        viewer.send(message);
+      }
+    }
+  }
+
+  // ── Viewer socket: JSON protocol ───────────────────────────────────────
+
+  void _handleViewer(WebSocket socket) {
+    final client = _ViewerClient(socket);
+    _viewers.add(client);
+    client.send(
+      jsonEncode({'type': 'hello', 'protocol': viewerProtocolVersion}),
+    );
+    socket.listen(
+      (Object? data) {
+        if (data is! String) return;
+        final Map<String, Object?> json;
+        try {
+          json = (jsonDecode(data) as Map).cast<String, Object?>();
+        } catch (_) {
+          return;
+        }
+        switch (json['type']) {
+          case 'subscribe':
+            final id = json['sessionId'];
+            if (id is! String) return;
+            final afterSeq = (json['afterSeq'] as num?)?.toInt() ?? 0;
+            final session = _live[id];
+            if (session == null) {
+              client.send(
+                jsonEncode({
+                  'type': 'error',
+                  'sessionId': id,
+                  'message': 'unknown live session $id',
+                }),
+              );
+              return;
+            }
+            client.subscriptions.add(id);
+            client.send(
+              jsonEncode({
+                'type': 'session',
+                'sessionId': id,
+                'live': session.connected,
+                'header': session.header.toJson(),
+                'eventCount': session.events.length,
+              }),
+            );
+            final backlog = [
+              for (final e in session.events)
+                if (e.seq > afterSeq) e.toJson(),
+            ];
+            // Chunked so a long backlog does not become one giant frame.
+            for (var i = 0; i < backlog.length; i += 2000) {
+              client.send(
+                jsonEncode({
+                  'type': 'events',
+                  'sessionId': id,
+                  'events': backlog.sublist(
+                    i,
+                    i + 2000 > backlog.length ? backlog.length : i + 2000,
+                  ),
+                }),
+              );
+            }
+          case 'unsubscribe':
+            final id = json['sessionId'];
+            if (id is String) client.subscriptions.remove(id);
+          case 'ping':
+            client.send(jsonEncode({'type': 'pong'}));
+        }
+      },
+      onDone: () => _viewers.remove(client),
+      onError: (Object _) => _viewers.remove(client),
+      cancelOnError: true,
+    );
+  }
+
+  void _broadcastAll(Map<String, Object?> message) {
+    final encoded = jsonEncode(message);
+    for (final viewer in _viewers) {
+      viewer.send(encoded);
+    }
+  }
+}
+
+class _LiveSession {
+  _LiveSession({required this.header, required this.socket});
+
+  final TraceHeader header;
+  final List<TraceEvent> events = [];
+  final List<TraceEvent> pendingBroadcast = [];
+  int lastSeq = 0;
+  bool connected = true;
+  DateTime? endedAt;
+  WebSocket? socket;
+  File? file;
+  NdjsonWriter? writer;
+  Timer? broadcastTimer;
+
+  void append(TraceEvent event) {
+    events.add(event);
+    lastSeq = event.seq;
+    pendingBroadcast.add(event);
+    writer?.writeLine(TraceCodec.encodeEventLine(event));
+  }
+
+  /// Seeds the session with events already on disk (a resumed recording):
+  /// part of the history, neither broadcast nor written again.
+  void restore(List<TraceEvent> restored) {
+    events.addAll(restored);
+    if (restored.isNotEmpty) lastSeq = restored.last.seq;
+  }
+
+  Trace get trace => Trace(header: header, events: events);
+
+  SessionSummary get summary => SessionSummary(
+    id: header.id,
+    source: 'live',
+    live: connected,
+    app: header.app,
+    environment: header.environment,
+    device: header.device,
+    platform: header.platform,
+    startedAt: header.startedAt,
+    endedAt: endedAt,
+    eventCount: events.length,
+    durationUs: events.isEmpty ? 0 : events.last.t,
+    fileName: file == null ? null : p.basename(file!.path),
+    path: file?.path,
+  );
+}
+
+class _ViewerClient {
+  _ViewerClient(this.socket);
+
+  final WebSocket socket;
+  final Set<String> subscriptions = {};
+
+  void send(String message) {
+    try {
+      socket.add(message);
+    } catch (_) {
+      // A closing socket; it will be removed on done.
+    }
+  }
+}
+
+/// The viewer build shipped with this package (`<package root>/ui`), or
+/// null when it cannot be located (e.g. running from a snapshot without a
+/// package config).
+Future<Directory?> packagedUiDirectory() async {
+  final uri = await Isolate.resolvePackageUri(
+    Uri.parse('package:chassis_devtools/chassis_devtools.dart'),
+  );
+  if (uri == null) return null;
+  final packageRoot = p.dirname(p.dirname(uri.toFilePath()));
+  return Directory(p.join(packageRoot, 'ui'));
+}
+
+/// The default recordings directory: `~/.chassis/traces`.
+Directory defaultTracesDirectory() {
+  final home =
+      Platform.environment['HOME'] ??
+      Platform.environment['USERPROFILE'] ??
+      Directory.systemTemp.path;
+  return Directory(p.join(home, '.chassis', 'traces'));
+}
