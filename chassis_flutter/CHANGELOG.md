@@ -66,6 +66,16 @@ constructors, stable since Dart 3.13.
 
 ### New
 
+- `ChassisTelemetry`: the framework's observation point, installed with
+  `Chassis.initialize(mediator, telemetry: ...)`. A base class of no-op
+  hooks — ViewModel lifecycle (`viewModelCreated`/`viewModelDisposed`),
+  `stateChanged`, `eventSent`, the run/read flow (`dispatchRequested` mints
+  the `dispatchId`, `policyOutcome`, `dispatchSent`, `resultReceived`), the
+  watch lifecycle (`watchStarted`, `watchEmission`, `watchEnded`), and
+  `mediatorInstalled`. Emissions are guarded (a throwing hook is reported
+  through `FlutterError.reportError`, never into the app) and cost nothing
+  when no hook is installed. The `dispatchId` reaches middlewares through
+  `DispatchContext`. `chassis_telemetry` is the shipped implementation.
 - `ViewModel.run`/`read` accept an `optimistic:` parameter (`AsyncData<R>?`):
   emitted through `onState` at dispatch instead of a loading state, so the
   field takes the expected value immediately. `onSuccess`/`onError` fire only

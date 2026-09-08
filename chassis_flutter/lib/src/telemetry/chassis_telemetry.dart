@@ -69,6 +69,18 @@ enum WatchEndReason {
 /// heterogeneous pipeline, and runtime types stay intact for
 /// `runtimeType` / pattern-matching dispatch.
 abstract base class ChassisTelemetry {
+  // ── Installation. ───────────────────────────────────────────────────────
+
+  /// The application's [Mediator] was installed by [Chassis.initialize]
+  /// alongside this hook. Called once per `initialize` (again after a hot
+  /// restart, with the fresh mediator).
+  ///
+  /// Lets an implementation snapshot [Mediator.registrations] — the
+  /// message → handler map — so a trace can name the handler behind each
+  /// dispatch. Do not retain the mediator beyond what you need; never
+  /// dispatch through it from a hook.
+  void mediatorInstalled(Mediator mediator) {}
+
   // ── ViewModel lifecycle — each ViewModel is a timeline track. ───────────
 
   void viewModelCreated(ViewModel<Object?, Object?> viewModel) {}

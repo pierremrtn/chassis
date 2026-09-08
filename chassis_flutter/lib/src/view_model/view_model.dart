@@ -33,6 +33,22 @@ abstract final class Chassis {
   static void initialize(Mediator mediator, {ChassisTelemetry? telemetry}) {
     _mediator = mediator;
     _telemetry = telemetry;
+    if (telemetry != null) {
+      try {
+        telemetry.mediatorInstalled(mediator);
+      } catch (error, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stack,
+            library: 'chassis_flutter',
+            context: ErrorDescription(
+              'while notifying telemetry of the installed mediator',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   /// Clears the installed mediator and telemetry, so a test suite can

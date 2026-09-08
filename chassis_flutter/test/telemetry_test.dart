@@ -51,6 +51,11 @@ final class RecordingTelemetry extends ChassisTelemetry {
   final List<Async<Object?>> results = [];
 
   @override
+  void mediatorInstalled(Mediator mediator) {
+    log.add('installed ${mediator.registrations.length} handlers');
+  }
+
+  @override
   void viewModelCreated(ViewModel<Object?, Object?> viewModel) {
     log.add('created ${viewModel.runtimeType}');
   }
@@ -170,6 +175,11 @@ final class RecordingTelemetry extends ChassisTelemetry {
 /// guarded.
 final class ThrowingTelemetry extends ChassisTelemetry {
   @override
+  void mediatorInstalled(Mediator mediator) {
+    throw StateError('telemetry install bug');
+  }
+
+  @override
   void stateChanged(
     ViewModel<Object?, Object?> viewModel,
     Object? previous,
@@ -258,6 +268,9 @@ void main() {
       ..registerQueryHandler(ThrowingWatchHandler());
     telemetry = RecordingTelemetry();
     Chassis.initialize(mediator, telemetry: telemetry);
+    // Installation is asserted on its own below; keep the other sequences
+    // exact.
+    telemetry.log.clear();
   });
 
   tearDown(Chassis.reset);
@@ -268,6 +281,25 @@ void main() {
     telemetry.log.clear();
     return vm;
   }
+
+  group('Installation', () {
+    test('initialize reports the installed mediator to the hook', () {
+      final fresh = RecordingTelemetry();
+      Chassis.initialize(mediator, telemetry: fresh);
+      expect(fresh.log, ['installed 4 handlers']);
+    });
+
+    test('the registry snapshot names message, handler, and kind', () {
+      expect(
+        mediator.registrations.map((r) => r.toString()),
+        containsAll([
+          'HandlerRegistration(IntCommand → IntCommandHandler, command)',
+          'HandlerRegistration(IntReadQuery → IntReadHandler, read)',
+          'HandlerRegistration(IntWatchQuery → IntWatchHandler, watch)',
+        ]),
+      );
+    });
+  });
 
   group('ViewModel lifecycle', () {
     test('creation and disposal are reported in order', () {
@@ -402,10 +434,7 @@ void main() {
         () => gate.future,
         policy: const RunPolicy.droppable(),
       );
-      final second = vm.go(
-        () async => 99,
-        policy: const RunPolicy.droppable(),
-      );
+      final second = vm.go(() async => 99, policy: const RunPolicy.droppable());
       gate.complete(1);
       await Future.wait([first, second]);
 
@@ -426,10 +455,7 @@ void main() {
         () => gate.future,
         policy: const RunPolicy.sequential(),
       );
-      final second = vm.go(
-        () async => 2,
-        policy: const RunPolicy.sequential(),
-      );
+      final second = vm.go(() async => 2, policy: const RunPolicy.sequential());
       gate.complete(1);
       await Future.wait([first, second]);
 
@@ -527,11 +553,11 @@ void main() {
 
   group('Guarding', () {
     test('a throwing hook is reported and never reaches the app', () async {
-      Chassis.initialize(mediator, telemetry: ThrowingTelemetry());
       final reported = <FlutterErrorDetails>[];
       final previousHandler = FlutterError.onError;
       FlutterError.onError = reported.add;
       try {
+        Chassis.initialize(mediator, telemetry: ThrowingTelemetry());
         final vm = ProbeViewModel();
         vm.bump(7);
         expect(vm.state, 7);
@@ -541,7 +567,8 @@ void main() {
       } finally {
         FlutterError.onError = previousHandler;
       }
-      expect(reported, hasLength(2)); // stateChanged + dispatchRequested
+      // mediatorInstalled + stateChanged + dispatchRequested
+      expect(reported, hasLength(3));
       expect(reported.first.library, 'chassis_flutter');
     });
   });
