@@ -172,24 +172,27 @@ void main() {
   });
 
   group('DispatchContext propagation', () {
-    test('the context instance reaches every middleware of the chain', () async {
-      final outer = <DispatchContext?>[];
-      final inner = <DispatchContext?>[];
-      final mediator = Mediator()
-        ..registerQueryHandler(PingHandler())
-        ..registerCommandHandler(NoopHandler())
-        ..registerQueryHandler(TickHandler())
-        ..addMiddleware(ContextSpyMiddleware(outer))
-        ..addMiddleware(ContextSpyMiddleware(inner));
+    test(
+      'the context instance reaches every middleware of the chain',
+      () async {
+        final outer = <DispatchContext?>[];
+        final inner = <DispatchContext?>[];
+        final mediator = Mediator()
+          ..registerQueryHandler(PingHandler())
+          ..registerCommandHandler(NoopHandler())
+          ..registerQueryHandler(TickHandler())
+          ..addMiddleware(ContextSpyMiddleware(outer))
+          ..addMiddleware(ContextSpyMiddleware(inner));
 
-      const context = DispatchContext(dispatchId: 42);
-      await mediator.run(NoopCommand(), context: context);
-      await mediator.read(PingQuery(), context: context);
-      await mediator.watch(TickQuery(), context: context).toList();
+        const context = DispatchContext(dispatchId: 42);
+        await mediator.run(NoopCommand(), context: context);
+        await mediator.read(PingQuery(), context: context);
+        await mediator.watch(TickQuery(), context: context).toList();
 
-      expect(outer, [same(context), same(context), same(context)]);
-      expect(inner, [same(context), same(context), same(context)]);
-    });
+        expect(outer, [same(context), same(context), same(context)]);
+        expect(inner, [same(context), same(context), same(context)]);
+      },
+    );
 
     test('context is null when the caller passes none', () async {
       final seen = <DispatchContext?>[];

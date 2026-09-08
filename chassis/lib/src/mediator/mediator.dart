@@ -39,6 +39,36 @@ import 'query.dart';
 /// final user = await mediator.read(GetUserQuery(userId: '123'));
 /// final newUser = await mediator.run(CreateUserCommand(name: 'John', email: 'john@example.com'));
 /// ```
+/// The kind of handler behind a [HandlerRegistration] — which dispatch
+/// method routes to it.
+enum HandlerKind {
+  /// A [CommandHandler], reached through [Mediator.run].
+  command,
+
+  /// A [ReadHandler], reached through [Mediator.read].
+  read,
+
+  /// A [WatchHandler], reached through [Mediator.watch].
+  watch,
+}
+
+/// One entry of a [Mediator]'s handler registry: the concrete message type
+/// and the handler type it dispatches to.
+///
+/// Exposed through [Mediator.registrations] for tooling (telemetry snapshots
+/// the registry into its trace header so a viewer can name the handler
+/// behind each dispatch). Purely descriptive — it never exposes the handler
+/// instance.
+class const HandlerRegistration({
+  required final Type messageType,
+  required final Type handlerType,
+  required final HandlerKind kind,
+}) {
+  @override
+  String toString() =>
+      'HandlerRegistration($messageType → $handlerType, ${kind.name})';
+}
+
 class Mediator {
   final Map<Type, ReadHandler<ReadQuery<Object?>, Object?>> _queryHandlers = {};
   final Map<Type, WatchHandler<WatchQuery<Object?>, Object?>> _streamHandlers =
@@ -145,6 +175,33 @@ class Mediator {
   void addMiddleware(MediatorMiddleware middleware) {
     _middlewares.add(middleware);
   }
+
+  /// A snapshot of the handler registry: every registered message type with
+  /// its handler type and kind, in registration order per kind (commands,
+  /// then reads, then watches).
+  ///
+  /// For tooling and diagnostics only — the registry cannot be mutated
+  /// through it, and handler instances are never exposed.
+  List<HandlerRegistration> get registrations => [
+    for (final entry in _commandHandlers.entries)
+      HandlerRegistration(
+        messageType: entry.key,
+        handlerType: entry.value.runtimeType,
+        kind: HandlerKind.command,
+      ),
+    for (final entry in _queryHandlers.entries)
+      HandlerRegistration(
+        messageType: entry.key,
+        handlerType: entry.value.runtimeType,
+        kind: HandlerKind.read,
+      ),
+    for (final entry in _streamHandlers.entries)
+      HandlerRegistration(
+        messageType: entry.key,
+        handlerType: entry.value.runtimeType,
+        kind: HandlerKind.watch,
+      ),
+  ];
 
   /// Executes a read query and returns the result.
   ///

@@ -84,6 +84,15 @@ Dart 3.13.
   (see `chassis_builder`). `@ChassisApp` annotates the library directive of
   the composition root (`@ChassisApp(...) library;`) and names the generated
   mediator class via `mediatorName:` (default `'AppMediator'`).
+- `DispatchContext`: observation metadata for one dispatch (`dispatchId`),
+  passed by the caller through `Mediator.run/read/watch(..., context:)` and
+  handed unchanged to every `MediatorMiddleware.onRun/onRead/onWatch(...,
+  context:)`. Purely descriptive — the telemetry anchor between the
+  ViewModel side and the mediator side of the same dispatch.
+- `Mediator.registrations`: a read-only snapshot of the handler registry
+  (`HandlerRegistration{messageType, handlerType, kind}`), for tooling —
+  `chassis_telemetry` writes it into its trace header so a viewer can name
+  the handler behind each dispatch.
 
 ## 0.0.1+4
 

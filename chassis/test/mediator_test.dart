@@ -176,6 +176,35 @@ void main() {
     });
   });
 
+  group('registrations', () {
+    test('snapshots every registered message with its handler and kind', () {
+      final mediator = Mediator()
+        ..registerQueryHandler(GetGreetingHandler())
+        ..registerQueryHandler(WatchCounterQueryHandler())
+        ..registerCommandHandler(IncrementHandler());
+
+      expect(mediator.registrations.map((r) => r.toString()), [
+        'HandlerRegistration(IncrementCommand → IncrementHandler, command)',
+        'HandlerRegistration(GetGreetingQuery → GetGreetingHandler, read)',
+        'HandlerRegistration(WatchCounterQuery → WatchCounterQueryHandler, '
+            'watch)',
+      ]);
+    });
+
+    test('is empty on a bare mediator and is a copy', () {
+      final mediator = Mediator();
+      expect(mediator.registrations, isEmpty);
+      mediator.registrations.add(
+        const HandlerRegistration(
+          messageType: IncrementCommand,
+          handlerType: IncrementHandler,
+          kind: HandlerKind.command,
+        ),
+      );
+      expect(mediator.registrations, isEmpty);
+    });
+  });
+
   group('Mediator abstract registration keys', () {
     test('registering under an abstract query type throws ArgumentError', () {
       final mediator = Mediator();
