@@ -22,5 +22,6 @@ nav:
   - 'UI Integration': '04_ui_integration.md'
   - 'Hard Cases': '05_hard_cases.md'
   - 'What a Feature Costs': '06_feature_costs.md'
+  - 'Telemetry & the viewer': '07_telemetry.md'
   - 'Coding Rules': 'coding_rules.md'
   - 'Error Management': 'error_management.md'
