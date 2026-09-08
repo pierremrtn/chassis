@@ -52,7 +52,7 @@ dart run chassis_devtools:query --file bug.chassis-trace.json overview
 ## Workflow
 
 - [ ] **Step 1 — Take the bearings.** `query overview`: which ViewModels are alive, which messages were dispatched and how they went (errors, dropped, debounced, superseded, median durations), how many errors. Then `query errors` — an existing error often is the bug.
-- [ ] **Step 2 — Mark, reproduce, follow.** `query mark start` prints the cursor (`mark #212 …`). Reproduce the bug — drive the simulator yourself when you can, otherwise ask the human to do it now — while `query events --after-seq 212 --follow` waits; it returns once the app has been idle for 3 s (or at 60 s). Then `query mark end` so the window is on record.
+- [ ] **Step 2 — Mark, reproduce, follow.** `query mark start` prints the cursor (`mark #32 …`). Reproduce the bug — drive the simulator yourself when you can, otherwise ask the human to do it now — while `query events --after-seq 32 --follow` waits; it returns once the app has been idle for 3 s (or at 60 s). A flow whose handler is still running when the idle rule fires shows no `resultReceived` yet: follow again from the last `seq` printed. Then `query mark end` so the window is on record.
 - [ ] **Step 3 — Find the suspicious flow.** In the followed events, look for what is missing or wrong: a `dispatchRequested` without a `dispatchSent` (policy), a `policyOutcome dropped` / `debounced` where an `immediate` was expected, a `resultReceived` carrying `AsyncError` or `invalidation superseded`, a `watchEmission` not followed by a `stateChanged`, or no dispatch at all (the widget never called the ViewModel). `query errors --after-seq 212` isolates the failures of the window.
 - [ ] **Step 4 — Read the chain.** `query dispatch <id>`: steps with the time between them, params, the result, and the state changes and events the flow caused. This tells whether the handler ran, what it returned, and what the ViewModel did with it.
 - [ ] **Step 5 — Read the state.** `query state <ViewModel> --at-seq <seq of the resultReceived> --diff`: the state in force right after the flow, and what changed since the previous state. A result that arrived with no matching field change points at the callback (`onSuccess` / `onState`) or at the `copyWith`.
@@ -135,7 +135,7 @@ One field changed. If the bug report says "the list did not update", note that `
 ToggleTodoHandler · handler
 source lib/application/todo_handlers.dart:38
 presence static · observed
-runtime 2 dispatches · median 1.1 ms
+runtime 6 dispatches · median 2.8 s
 edges
   → TodoRepository · dependsOn · inferred
   ← ToggleTodoCommand · handledBy · confirmed
@@ -167,55 +167,106 @@ The channel is read-only: nothing can be dispatched into the app from here. To e
 
 ### A live session: "toggling a todo sometimes does nothing"
 
+Recorded on the chassis todo example (a `droppable` toggle over a backend that answers in 4 s), by an agent given the symptom alone.
+
 ```
-$ dart run chassis_devtools:query sessions
-* 3f9c2a41-…                          live      2026-09-08T14:02:11    212 events   1.4 min  todo · debug · iPhone 17 Pro
-* = default session
+$ dart run chassis_devtools:query overview
+session hm3pnl3tnr-4ev2zo · todo · debug (iOS, debug)
+started 2026-09-08T13:36:59.551248Z · duration 2 min · 32 events · last seq 32
+recorder chassis_telemetry 0.1.0
+
+ViewModels (1, 1 alive)
+  TodoViewModel#1           alive · created +00:00.185 · 7 states · 5 dispatches · 1 watch · 1 dropped
+
+Messages (3)
+  AddTodoCommand            command · → AddTodoHandler · 1 dispatch · median 3.3 ms
+  ToggleTodoCommand         command · → ToggleTodoHandler · 4 dispatches · 1 dropped · median 1.5 s
+  WatchTodosQuery           watch · → WatchTodosHandler · 1 watch
+
+Policy outcomes: immediate 4 · dropped 1
+Errors: 0 · Custom events: 0 · Open flows: 1
 
 $ dart run chassis_devtools:query mark start
-mark #212 +01:04.318 start
+mark #32 +03:51.933 start
 
-(reproduce: tap the checkbox of "Buy milk" twice, fast)
+(reproduce: two taps back to back on the checkbox of "Buy milk")
 
-$ dart run chassis_devtools:query events --after-seq 212 --follow
-#213    +01:06.002   dispatchRequested  ToggleTodoCommand · droppable                     TodoViewModel#1  flow #9
-#214    +01:06.002   policyOutcome      ToggleTodoCommand · immediate                     TodoViewModel#1  flow #9
-#215    +01:06.003   dispatchSent       ToggleTodoCommand · → ToggleTodoHandler           TodoViewModel#1  flow #9
-#216    +01:06.131   dispatchRequested  ToggleTodoCommand · droppable                     TodoViewModel#1  flow #10
-#217    +01:06.131   policyOutcome      ToggleTodoCommand · dropped · winner #9           TodoViewModel#1  flow #10
-#218    +01:06.204   resultReceived     ToggleTodoCommand · AsyncData<void>               TodoViewModel#1  flow #9
-#219    +01:06.205   watchEmission      WatchTodosQuery · 1 item                          TodoViewModel#1  flow #1
-#220    +01:06.205   stateChanged       TodoState · 1 field changed                       TodoViewModel#1
+$ dart run chassis_devtools:query events --after-seq 32 --follow
+#33     +04:06.958   dispatchRequested  ToggleTodoCommand · droppable                     TodoViewModel#1  flow #7
+#34     +04:06.958   policyOutcome      ToggleTodoCommand · immediate                     TodoViewModel#1  flow #7
+#35     +04:06.959   dispatchSent       ToggleTodoCommand · → ToggleTodoHandler           TodoViewModel#1  flow #7
+#36     +04:08.559   dispatchRequested  ToggleTodoCommand · droppable                     TodoViewModel#1  flow #8
+#37     +04:08.559   policyOutcome      ToggleTodoCommand · dropped · winner #7           TodoViewModel#1  flow #8
+#38     +04:10.961   resultReceived     ToggleTodoCommand · AsyncData<void>               TodoViewModel#1  flow #7
+#39     +04:10.961   watchEmission      WatchTodosQuery · 1 item                          TodoViewModel#1  flow #1
+#40     +04:10.961   stateChanged       TodoState · 1 field changed                       TodoViewModel#1
 
-$ dart run chassis_devtools:query dispatch 10
-flow #10 · command · ToggleTodoCommand · TodoViewModel#1 · → ToggleTodoHandler · dropped · policy droppable
+$ dart run chassis_devtools:query dispatch 8
+flow #8 · command · ToggleTodoCommand · TodoViewModel#1 · → ToggleTodoHandler · dropped · policy droppable
 params
   id: '0'
 chain
-  #216  +01:06.131            dispatchRequested #10 · TodoViewModel · ToggleTodoCommand
-  #217  +01:06.131 +21 µs     policyOutcome dropped · run #9 in flight — takes its result
-  total 21 µs
+  #36   +04:08.559            dispatchRequested #8 · TodoViewModel · ToggleTodoCommand
+  #37   +04:08.559 +648 µs    policyOutcome dropped · run #7 in flight — takes its result
+  total 648 µs
+
+$ dart run chassis_devtools:query state TodoViewModel --at-seq 40 --diff
+TodoViewModel#1 · alive
+state #40 +04:10.961 · TodoState · previous #32
+TodoState
+  todos: AsyncData<List<Todo>> · 1 item
+    value: List (1)
+      0: Todo
+        id: '0'
+        title: 'Buy milk'
+        isCompleted: false
+diff vs #32
+~ todos.value.0.isCompleted: true → false
+
+$ dart run chassis_devtools:query describe TodoViewModel
+TodoViewModel · viewModel
+source lib/presentation/todo_view_model.dart:37
+state TodoState
+events TodoEvent
+presence static · observed
+runtime 7 dispatches · 1 watch · median 1.5 s
+edges
+  → AddTodoCommand · dispatches · confirmed
+  → ToggleTodoCommand · dispatches · confirmed
+  → WatchTodosQuery · dispatches · confirmed
 ```
 
-The second toggle was dropped by a `droppable` policy while the first was still in flight (200 ms in the repository). The handler never saw it. The fix is in the ViewModel's `toggleTodo` — a toggle is not idempotent, so `droppable` is the wrong policy; `sequential` runs both in order — and the test to write first is a ViewModel test through `TestMediator` that dispatches two toggles back to back and expects two runs (`chassis-test-view-model`, "Testing `RunPolicy` Behavior").
+Cause, from the trace alone: both taps carry `id: '0'`; flow #7 ran the handler (4.0 s) and the state changed exactly as one toggle implies; flow #8 is a request without a dispatch — `dropped · winner #7` by a `droppable` policy. A toggle is not idempotent, so riding the in-flight result loses the second action. Only now open `lib/presentation/todo_view_model.dart:37`: the policy is the fix, not the handler. The test to write first is a ViewModel test through `TestMediator` that dispatches two toggles back to back with the first held in flight and expects both to reach the mediator (`chassis-test-view-model`, "Testing `RunPolicy` Behavior"); it fails under `droppable` and passes under `sequential`.
 
 After the fix and a hot reload:
 
 ```
 $ dart run chassis_devtools:query mark verify
-mark #240 +02:10.877 verify
+mark #40 +07:25.157 verify
 
-(reproduce: two fast taps)
+(reproduce: two taps back to back)
 
-$ dart run chassis_devtools:query events --after-seq 240 --follow --kind policyOutcome,resultReceived
-#242    +02:12.410   policyOutcome      ToggleTodoCommand · immediate                     TodoViewModel#1  flow #12
-#245    +02:12.531   policyOutcome      ToggleTodoCommand · queued                        TodoViewModel#1  flow #13
-#246    +02:12.612   resultReceived     ToggleTodoCommand · AsyncData<void>               TodoViewModel#1  flow #12
-#250    +02:12.815   resultReceived     ToggleTodoCommand · AsyncData<void>               TodoViewModel#1  flow #13
+$ dart run chassis_devtools:query events --after-seq 40 --follow
+#41     +08:00.658   dispatchRequested  ToggleTodoCommand · sequential                    TodoViewModel#1  flow #9
+#42     +08:00.660   policyOutcome      ToggleTodoCommand · immediate                     TodoViewModel#1  flow #9
+#43     +08:00.660   dispatchSent       ToggleTodoCommand · → ToggleTodoHandler           TodoViewModel#1  flow #9
+#44     +08:02.660   dispatchRequested  ToggleTodoCommand · sequential                    TodoViewModel#1  flow #10
+#45     +08:02.660   policyOutcome      ToggleTodoCommand · queued                        TodoViewModel#1  flow #10
+#46     +08:04.666   resultReceived     ToggleTodoCommand · AsyncData<void>               TodoViewModel#1  flow #9
+#47     +08:04.667   dispatchSent       ToggleTodoCommand · → ToggleTodoHandler           TodoViewModel#1  flow #10
+#48     +08:04.668   watchEmission      WatchTodosQuery · 1 item                          TodoViewModel#1  flow #1
+#49     +08:04.668   stateChanged       TodoState · 1 field changed                       TodoViewModel#1
 
-$ dart run chassis_devtools:query errors --after-seq 240
+$ dart run chassis_devtools:query events --after-seq 49 --follow
+#50     +08:08.672   resultReceived     ToggleTodoCommand · AsyncData<void>               TodoViewModel#1  flow #10
+#51     +08:08.673   watchEmission      WatchTodosQuery · 1 item                          TodoViewModel#1  flow #1
+#52     +08:08.674   stateChanged       TodoState · 1 field changed                       TodoViewModel#1
+
+$ dart run chassis_devtools:query errors --after-seq 40
 (no errors)
 ```
+
+Flow #10 is `queued`, not dropped; its `dispatchSent` follows flow #9's result; two state changes, one per tap. The first follow returned on the idle rule while flow #10's handler was still running — the second follow collected the rest.
 
 ### A trace file: "the summary shows an error after logging a meal"
 

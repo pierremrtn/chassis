@@ -18,7 +18,7 @@ Chassis combines MVVM, command-query separation, and the mediator pattern. It co
 * **[chassis_flutter](https://pub.dev/packages/chassis_flutter)** — a powerful ViewModel class and reactive widgets to connect your business logic to the widget tree
 * **[chassis_builder](https://pub.dev/packages/chassis_builder)** — generates the app mediator and verifies at build time that every message has a handler
 
-Around them: **[chassis_telemetry](https://pub.dev/packages/chassis_telemetry)** and **[chassis_devtools](https://pub.dev/packages/chassis_devtools)** record every dispatch and state change as a trace and show the app live — map, timeline, inspector — in the chassis viewer (see [Telemetry & the viewer](07_telemetry.md)). **[chassis_lint](https://github.com/pierremrtn/chassis/tree/main/chassis_lint)** enforces the doctrine rules in the analyzer.
+Around them: **[chassis_telemetry](https://pub.dev/packages/chassis_telemetry)** and **[chassis_devtools](https://pub.dev/packages/chassis_devtools)** record every dispatch and state change as a trace, show the app live — map, timeline, inspector — in the chassis viewer, and answer a coding agent's questions about it in the terminal (`dart run chassis_devtools:query`; see [Telemetry & the viewer](07_telemetry.md)). **[chassis_lint](https://github.com/pierremrtn/chassis/tree/main/chassis_lint)** enforces the doctrine rules in the analyzer.
 
 New here? Start with the **[Quick Start](00_quick_start.md)** — a complete todo app in 15 minutes. Then dive into the guides:
 
@@ -28,7 +28,7 @@ New here? Start with the **[Quick Start](00_quick_start.md)** — a complete tod
 * **[UI Integration](04_ui_integration.md)** — ViewModels, dispatching messages, rendering `Async<T>`, and one-time events
 * **[Hard Cases](05_hard_cases.md)** — optimistic UI, deduplicating watch subscriptions, paginated lists, and what `restartable` does not do
 * **[What a Feature Costs](06_feature_costs.md)** — an honest artifact-count comparison with Bloc and Riverpod, and what the ceremony buys
-* **[Telemetry & the viewer](07_telemetry.md)** — record every dispatch and state change as a trace; watch the app live on a map, a timeline, and an inspector
+* **[Telemetry & the viewer](07_telemetry.md)** — record every dispatch and state change as a trace; watch the app live on a map, a timeline, and an inspector; ask it questions from the terminal with the query CLI
 * **[Error Management](error_management.md)** — the error strategy end-to-end, from infrastructure to the UI
 * **[Coding Rules](coding_rules.md)** — the framework's implementation rules in DO/DON'T form
 

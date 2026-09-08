@@ -22,7 +22,7 @@ Chassis combines MVVM, command-query separation, and the mediator pattern. It co
 * **[chassis_flutter](https://pub.dev/packages/chassis_flutter)** — a powerful ViewModel class and reactive widgets to connect your business logic to the widget tree
 * **[chassis_builder](https://pub.dev/packages/chassis_builder)** — generates the app mediator and verifies at build time that every message has a handler
 
-Around them: **[chassis_telemetry](https://pub.dev/packages/chassis_telemetry)** and **[chassis_devtools](https://pub.dev/packages/chassis_devtools)** record every dispatch and state change as a trace and show the app live — map, timeline, inspector — in the chassis viewer (see [Telemetry & the viewer](docs/07_telemetry.md)). **[chassis_lint](chassis_lint/)** enforces the doctrine rules in the analyzer.
+Around them: **[chassis_telemetry](https://pub.dev/packages/chassis_telemetry)** and **[chassis_devtools](https://pub.dev/packages/chassis_devtools)** record every dispatch and state change as a trace, show the app live — map, timeline, inspector — in the chassis viewer, and answer a coding agent's questions about it in the terminal (`dart run chassis_devtools:query`; see [Telemetry & the viewer](docs/07_telemetry.md)). **[chassis_lint](chassis_lint/)** enforces the doctrine rules in the analyzer.
 
 To learn more, visit the **[documentation](https://pierremrtn.github.io/chassis/)**.
 

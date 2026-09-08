@@ -65,36 +65,58 @@ dart run chassis_devtools:query overview
 ```
 
 ```
-session 3f9c… · todo · debug · iPhone 17 Pro (iOS, debug)
-started 2026-09-08T14:02:11Z · duration 1.4 min · 212 events · last seq 212
+session hm3pnl3tnr-4ev2zo · todo · debug (iOS, debug)
+started 2026-09-08T13:36:59.551248Z · duration 2 min · 32 events · last seq 32
+recorder chassis_telemetry 0.1.0
 
 ViewModels (1, 1 alive)
-  TodoViewModel#1           alive · created +00:00.000 · 9 states · 4 dispatches · 1 watch
+  TodoViewModel#1           alive · created +00:00.185 · 7 states · 5 dispatches · 1 watch · 1 dropped
 
 Messages (3)
-  AddTodoCommand            command · → AddTodoHandler · 2 dispatches · median 1.2 ms
-  ToggleTodoCommand         command · → ToggleTodoHandler · 2 dispatches · median 0.9 ms
-  WatchTodosQuery           watch · → WatchTodosHandler · 1 watch · median lifetime 1.4 min
+  AddTodoCommand            command · → AddTodoHandler · 1 dispatch · median 3.3 ms
+  ToggleTodoCommand         command · → ToggleTodoHandler · 4 dispatches · 1 dropped · median 1.5 s
+  WatchTodosQuery           watch · → WatchTodosHandler · 1 watch
 
-Policy outcomes: immediate 4
-Errors: 0 · Custom events: 0
+Policy outcomes: immediate 4 · dropped 1
+Errors: 0 · Custom events: 0 · Open flows: 1
 ```
 
 The CLI talks to the running viewer (`dart run chassis_devtools:viewer`, from the app's directory so it finds `chassis_map.json`) and picks the connected app by default; `--file some.chassis-trace.json` reads a recording instead, with no server at all. Every event line starts with its `seq`, and `seq` is the cursor of the whole channel:
 
 ```bash
-dart run chassis_devtools:query mark start          # → mark #212 +01:04.318 start
+dart run chassis_devtools:query mark start                  # → mark #32 +03:51.933 start
 # reproduce the bug in the app…
-dart run chassis_devtools:query events --after-seq 212 --follow   # returns once the app is idle
-dart run chassis_devtools:query dispatch 9          # the chain of the suspicious flow
-dart run chassis_devtools:query state TodoViewModel --at-seq 216 --diff
-dart run chassis_devtools:query errors --after-seq 212
-dart run chassis_devtools:query describe ToggleTodoHandler        # → lib/application/todo_handlers.dart:38
+dart run chassis_devtools:query events --after-seq 32 --follow   # returns once the app is idle
+dart run chassis_devtools:query dispatch 8                  # the chain of the suspicious flow
+dart run chassis_devtools:query state TodoViewModel --at-seq 40 --diff
+dart run chassis_devtools:query errors --after-seq 32
+dart run chassis_devtools:query describe ToggleTodoHandler  # → lib/application/todo_handlers.dart:38
 ```
 
-`dispatch` shows the flow's steps with the time between them, its params, its result, and the state changes and events it caused; `state` shows the ViewModel's state at that instant and what changed since the previous one; `errors` lists every `AsyncError` with its chain; `describe` and `map` go from a name to a `file:line` and to the edges around it, with their provenance. Output is compact text by default — sized for a context window — and `--format json` for programs. The full command list is in the [`chassis_devtools` README](https://pub.dev/packages/chassis_devtools).
+```
+$ dart run chassis_devtools:query events --after-seq 32 --follow
+#33     +04:06.958   dispatchRequested  ToggleTodoCommand · droppable                     TodoViewModel#1  flow #7
+#34     +04:06.958   policyOutcome      ToggleTodoCommand · immediate                     TodoViewModel#1  flow #7
+#35     +04:06.959   dispatchSent       ToggleTodoCommand · → ToggleTodoHandler           TodoViewModel#1  flow #7
+#36     +04:08.559   dispatchRequested  ToggleTodoCommand · droppable                     TodoViewModel#1  flow #8
+#37     +04:08.559   policyOutcome      ToggleTodoCommand · dropped · winner #7           TodoViewModel#1  flow #8
+#38     +04:10.961   resultReceived     ToggleTodoCommand · AsyncData<void>               TodoViewModel#1  flow #7
+#39     +04:10.961   watchEmission      WatchTodosQuery · 1 item                          TodoViewModel#1  flow #1
+#40     +04:10.961   stateChanged       TodoState · 1 field changed                       TodoViewModel#1
 
-The `chassis-debug-live` skill (installed with `dart run chassis:install_skills`) teaches a coding agent the workflow: mark, reproduce, follow, read the chain, locate the source, write the failing test first, fix, verify at runtime.
+$ dart run chassis_devtools:query dispatch 8
+flow #8 · command · ToggleTodoCommand · TodoViewModel#1 · → ToggleTodoHandler · dropped · policy droppable
+params
+  id: '0'
+chain
+  #36   +04:08.559            dispatchRequested #8 · TodoViewModel · ToggleTodoCommand
+  #37   +04:08.559 +648 µs    policyOutcome dropped · run #7 in flight — takes its result
+  total 648 µs
+```
+
+`dispatch` shows the flow's steps with the time between them, its params, its result, and the state changes and events it caused; `state` shows the ViewModel's state at that instant and what changed since the previous one (`~ todos.value.0.isCompleted: true → false`); `errors` lists every `AsyncError` with its chain; `describe` and `map` go from a name to a `file:line` and to the edges around it, with their provenance. Output is compact text by default — sized for a context window — and `--format json` for programs. The full command list is in the [`chassis_devtools` README](https://pub.dev/packages/chassis_devtools).
+
+The `chassis-debug-live` skill (installed with `dart run chassis:install_skills`) teaches a coding agent the workflow: mark, reproduce, follow, read the chain, locate the source, write the failing test first, fix, verify at runtime. The transcript above comes from that workflow run end to end on the todo example: a `droppable` toggle over a slow backend, the symptom "toggling a todo sometimes does nothing" as the only prompt. The agent read the cause off the trace — the second tap is a request without a dispatch, `dropped · winner #7` — before opening a source file, wrote the ViewModel test that reproduces the two taps through `TestMediator` (it failed under `droppable`), switched the policy to `sequential`, hot reloaded, and confirmed with a new mark that both taps now run (`queued`, two state changes, no errors).
 
 ## The map
 
