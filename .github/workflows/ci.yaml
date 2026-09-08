@@ -15,7 +15,7 @@ jobs:
       - run: >-
           dart format --output=none --set-exit-if-changed
           chassis chassis_flutter chassis_builder chassis_lint
-          examples/todo tool
+          chassis_telemetry chassis_devtools examples/todo tool
 
   analyze-and-test:
     name: Analyze & test (workspace)
@@ -27,8 +27,9 @@ jobs:
           channel: stable
           cache: true
       # The root pub workspace covers chassis, chassis_flutter,
-      # chassis_builder, chassis_builder/example, chassis_builder/example_auth
-      # and chassis_lint (see root pubspec.yaml).
+      # chassis_builder, chassis_builder/example, chassis_builder/example_auth,
+      # chassis_lint, chassis_telemetry and chassis_devtools (see root
+      # pubspec.yaml).
       - run: flutter pub get
 
       - name: Analyze chassis
@@ -39,6 +40,10 @@ jobs:
         run: dart analyze --fatal-infos chassis_builder
       - name: Analyze chassis_lint
         run: dart analyze --fatal-infos chassis_lint
+      - name: Analyze chassis_telemetry
+        run: dart analyze --fatal-infos chassis_telemetry
+      - name: Analyze chassis_devtools
+        run: dart analyze --fatal-infos chassis_devtools
 
       - name: Test chassis
         run: dart test
@@ -54,6 +59,13 @@ jobs:
       - name: Test chassis_lint
         run: dart test
         working-directory: chassis_lint
+      - name: Test chassis_telemetry
+        run: flutter test
+        working-directory: chassis_telemetry
+      # Pure Dart (no Flutter import): the sinks, the viewer server, the CLI.
+      - name: Test chassis_devtools
+        run: dart test
+        working-directory: chassis_devtools
 
   example-todo:
     name: examples/todo
@@ -72,6 +84,33 @@ jobs:
         working-directory: examples/todo
       - run: flutter test
         working-directory: examples/todo
+
+  viewer:
+    name: viewer (web)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
+      - run: npm ci
+        working-directory: viewer
+      # The TS types are generated from chassis_telemetry/trace.schema.json
+      # and committed: fail if the schema moved without regenerating them.
+      - name: Generated types are fresh
+        run: npm run check:types-fresh
+        working-directory: viewer
+      - name: The fixture trace validates against the schema
+        run: npm run validate:fixture
+        working-directory: viewer
+      - run: npm test
+        working-directory: viewer
+      # `build` runs tsc then vite; the output (chassis_devtools/ui) is what
+      # `dart run chassis_devtools:viewer` serves.
+      - run: npm run build
+        working-directory: viewer
 
   docs-check:
     name: Docs & skills gates
@@ -97,7 +136,15 @@ jobs:
         with:
           channel: stable
           cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
       - run: flutter pub get
+      # chassis_devtools ships the built viewer (ui/): build it first.
+      - run: npm ci && npm run build
+        working-directory: viewer
       - name: chassis
         run: dart pub publish --dry-run
         working-directory: chassis
@@ -107,6 +154,12 @@ jobs:
       - name: chassis_builder
         run: dart pub publish --dry-run
         working-directory: chassis_builder
+      - name: chassis_telemetry
+        run: dart pub publish --dry-run
+        working-directory: chassis_telemetry
+      - name: chassis_devtools
+        run: dart pub publish --dry-run
+        working-directory: chassis_devtools
 
   codegen-check:
     name: Codegen up to date
