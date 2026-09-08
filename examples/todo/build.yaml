@@ -1,0 +1,10 @@
+# chassis_builder's mediator generator is applied automatically. The static
+# architectural map for the chassis viewer is opt-in: it writes
+# `chassis_map.json` at the package root (serve it with
+# `dart run chassis_devtools:viewer`, which picks it up from the current
+# directory).
+targets:
+  $default:
+    builders:
+      chassis_builder:chassis_map:
+        enabled: true

@@ -1,0 +1,145 @@
+{
+  "format": "chassis-map",
+  "version": 1,
+  "package": "todo_app",
+  "nodes": [
+    {
+      "id": "handler:AddTodoHandler",
+      "kind": "handler",
+      "name": "AddTodoHandler",
+      "source": {
+        "file": "lib/application/todo_handlers.dart",
+        "line": 24
+      }
+    },
+    {
+      "id": "handler:ToggleTodoHandler",
+      "kind": "handler",
+      "name": "ToggleTodoHandler",
+      "source": {
+        "file": "lib/application/todo_handlers.dart",
+        "line": 38
+      }
+    },
+    {
+      "id": "handler:WatchTodosHandler",
+      "kind": "handler",
+      "name": "WatchTodosHandler",
+      "source": {
+        "file": "lib/application/todo_handlers.dart",
+        "line": 10
+      }
+    },
+    {
+      "id": "impl:InMemoryTodoRepository",
+      "kind": "implementation",
+      "name": "InMemoryTodoRepository",
+      "source": {
+        "file": "lib/infrastructure/in_memory_todo_repository.dart",
+        "line": 6
+      }
+    },
+    {
+      "id": "msg:AddTodoCommand",
+      "kind": "command",
+      "name": "AddTodoCommand",
+      "resultType": "void",
+      "source": {
+        "file": "lib/application/todo_handlers.dart",
+        "line": 17
+      }
+    },
+    {
+      "id": "msg:ToggleTodoCommand",
+      "kind": "command",
+      "name": "ToggleTodoCommand",
+      "resultType": "void",
+      "source": {
+        "file": "lib/application/todo_handlers.dart",
+        "line": 31
+      }
+    },
+    {
+      "id": "msg:WatchTodosQuery",
+      "kind": "watchQuery",
+      "name": "WatchTodosQuery",
+      "resultType": "List<Todo>",
+      "source": {
+        "file": "lib/application/todo_handlers.dart",
+        "line": 7
+      }
+    },
+    {
+      "id": "port:TodoRepository",
+      "kind": "port",
+      "name": "TodoRepository",
+      "source": {
+        "file": "lib/domain/todo_repository.dart",
+        "line": 3
+      }
+    },
+    {
+      "id": "vm:TodoViewModel",
+      "kind": "viewModel",
+      "name": "TodoViewModel",
+      "stateType": "TodoState",
+      "eventType": "TodoEvent",
+      "source": {
+        "file": "lib/presentation/todo_view_model.dart",
+        "line": 28
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "handler:AddTodoHandler",
+      "to": "port:TodoRepository",
+      "kind": "dependsOn"
+    },
+    {
+      "from": "handler:ToggleTodoHandler",
+      "to": "port:TodoRepository",
+      "kind": "dependsOn"
+    },
+    {
+      "from": "handler:WatchTodosHandler",
+      "to": "port:TodoRepository",
+      "kind": "dependsOn"
+    },
+    {
+      "from": "msg:AddTodoCommand",
+      "to": "handler:AddTodoHandler",
+      "kind": "handledBy"
+    },
+    {
+      "from": "msg:ToggleTodoCommand",
+      "to": "handler:ToggleTodoHandler",
+      "kind": "handledBy"
+    },
+    {
+      "from": "msg:WatchTodosQuery",
+      "to": "handler:WatchTodosHandler",
+      "kind": "handledBy"
+    },
+    {
+      "from": "port:TodoRepository",
+      "to": "impl:InMemoryTodoRepository",
+      "kind": "implementedBy"
+    },
+    {
+      "from": "vm:TodoViewModel",
+      "to": "msg:AddTodoCommand",
+      "kind": "dispatches"
+    },
+    {
+      "from": "vm:TodoViewModel",
+      "to": "msg:ToggleTodoCommand",
+      "kind": "dispatches"
+    },
+    {
+      "from": "vm:TodoViewModel",
+      "to": "msg:WatchTodosQuery",
+      "kind": "dispatches"
+    }
+  ]
+}

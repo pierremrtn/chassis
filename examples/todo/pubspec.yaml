@@ -16,6 +16,12 @@ dependencies:
     path: ../../chassis
   chassis_flutter:
     path: ../../chassis_flutter
+  # Telemetry: the recorder ships in the app; the live sink to the viewer is
+  # wired in debug builds only (see lib/main.dart).
+  chassis_telemetry:
+    path: ../../chassis_telemetry
+  chassis_devtools:
+    path: ../../chassis_devtools
 
 dev_dependencies:
   flutter_test:
@@ -30,6 +36,10 @@ dev_dependencies:
 dependency_overrides:
   chassis:
     path: ../../chassis
+  chassis_flutter:
+    path: ../../chassis_flutter
+  chassis_telemetry:
+    path: ../../chassis_telemetry
 
 flutter:
   uses-material-design: true
