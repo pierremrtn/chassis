@@ -9,13 +9,13 @@ import 'package:chassis_flutter/chassis_flutter.dart';
 import 'messages.dart';
 
 class E2ViewModel extends ViewModel<int, Object> {
-  E2ViewModel() : super(0);
+  E2ViewModel({super.mediator}) : super(0);
 
   // BAD: async instance method in a ViewModel (modifier + await).
   // expect_lint: chassis_no_await_in_view_model
   Future<void> refresh() async {
     // expect_lint: chassis_no_await_in_view_model
-    await read(LoadTodos(), onState: (_) => setState(state + 1));
+    await read(LoadTodosQuery(), onState: (_) => setState(state + 1));
   }
 
   // BAD: the async modifier alone violates the doctrine, even with no await.
@@ -33,10 +33,8 @@ class E2ViewModel extends ViewModel<int, Object> {
   }
 
   // GOOD: synchronous, expression-bodied dispatch.
-  void save() => run(
-        SaveTodo('x'),
-        onError: (error, stack) => sendEvent(error),
-      );
+  void save() =>
+      run(SaveTodoCommand('x'), onError: (error, stack) => sendEvent(error));
 
   // GOOD (not flagged): static members are outside the instance doctrine.
   static Future<void> pause() async {
@@ -45,7 +43,7 @@ class E2ViewModel extends ViewModel<int, Object> {
 }
 
 // GOOD: await outside a ViewModel is none of this rule's business.
-class NotAViewModelRepository {
+class NotAViewModelService {
   Future<String> fetch() async {
     await Future<void>.delayed(Duration.zero);
     return 'data';

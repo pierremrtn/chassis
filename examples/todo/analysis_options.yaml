@@ -10,3 +10,9 @@ analyzer:
 include:
   - package:flutter_lints/flutter.yaml
   - ../../analysis_options.yaml
+
+# The chassis doctrine rules (warning rules — on by default). A real app
+# outside this repo would reference a pub version instead of a path.
+plugins:
+  chassis_lint:
+    path: ../../chassis_lint

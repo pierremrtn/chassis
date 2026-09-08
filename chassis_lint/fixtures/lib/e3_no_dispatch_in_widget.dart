@@ -3,6 +3,9 @@
 // Widgets (and States) never invoke methods on a "mediator type": a subtype
 // of chassis's `Mediator`, or a type declared in a generated
 // `.chassis.dart` library. Dispatch belongs to ViewModels.
+//
+// The widgets here use primary-constructor (header) form: both branches of
+// the rule must fire on Dart 3.13 syntax.
 
 import 'package:chassis_flutter/chassis_flutter.dart';
 import 'package:flutter/widgets.dart';
@@ -11,41 +14,28 @@ import 'app.chassis.dart';
 import 'messages.dart';
 
 class E3ViewModel extends ViewModel<int, Object> {
-  E3ViewModel() : super(0);
+  E3ViewModel({super.mediator}) : super(0);
 
-  void save() => run(
-        SaveTodo('x'),
-        onError: (error, stack) => sendEvent(error),
-      );
+  void save() =>
+      run(SaveTodoCommand('x'), onError: (error, stack) => sendEvent(error));
 }
 
-// BAD: a widget dispatching through the mediator directly.
-//
-// KNOWN LIMITATION (no expect_lint): since chassis moved to Dart 3.13
-// primary constructors, custom_lint's pinned analyzer (^8, via
-// custom_lint_builder 0.8.x) can no longer resolve chassis's element model,
-// so the "subtype of Mediator" branch of the rule does not fire. The
-// generated-`.chassis.dart` branch below still does (that file lives in the
-// analyzed package, in classic syntax). Restore the expect_lint when
-// custom_lint supports a Dart 3.13-capable analyzer — see the "Known
-// limitation" section of ../README.md.
-class DispatchingWidget extends StatelessWidget {
-  const DispatchingWidget({super.key, required this.mediator});
-
-  final Mediator mediator;
-
+// BAD: a widget dispatching through the mediator directly (the "subtype of
+// Mediator" branch of the rule).
+class const DispatchingWidget({super.key, required final Mediator mediator})
+    extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    mediator.run(SaveTodo('title'));
+    // expect_lint: chassis_no_dispatch_in_widget
+    mediator.run(SaveTodoCommand('title'));
     return const SizedBox();
   }
 }
 
-class GeneratedDispatchWidget extends StatefulWidget {
-  const GeneratedDispatchWidget({super.key, required this.mediator});
-
-  final GeneratedAppMediator mediator;
-
+class const GeneratedDispatchWidget({
+  super.key,
+  required final GeneratedAppMediator mediator,
+}) extends StatefulWidget {
   @override
   State<GeneratedDispatchWidget> createState() =>
       _GeneratedDispatchWidgetState();
@@ -58,7 +48,7 @@ class _GeneratedDispatchWidgetState extends State<GeneratedDispatchWidget> {
   void initState() {
     super.initState();
     // expect_lint: chassis_no_dispatch_in_widget
-    widget.mediator.run(SaveTodo('title'));
+    widget.mediator.run(SaveTodoCommand('title'));
   }
 
   @override
@@ -66,9 +56,7 @@ class _GeneratedDispatchWidgetState extends State<GeneratedDispatchWidget> {
 }
 
 // GOOD: widgets talk to ViewModels, not to the mediator.
-class DelegatingWidget extends StatelessWidget {
-  const DelegatingWidget({super.key});
-
+class const DelegatingWidget({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -78,11 +66,7 @@ class DelegatingWidget extends StatelessWidget {
   }
 }
 
-// GOOD: a non-widget service may hold and use the mediator.
-class SyncService {
-  SyncService(this._mediator);
-
-  final Mediator _mediator;
-
-  Future<void> synchronize() => _mediator.run(SaveTodo('sync'));
+// GOOD: a non-widget, non-ViewModel service may hold and use the mediator.
+class SyncService(final Mediator _mediator) {
+  Future<void> synchronize() => _mediator.run(SaveTodoCommand('sync'));
 }

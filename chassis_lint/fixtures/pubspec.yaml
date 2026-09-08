@@ -1,10 +1,10 @@
 name: chassis_lint_fixtures
-description: Lint fixtures for chassis_lint — bad code marked with expect_lint, good code unmarked. The chassis_lint test suite runs custom_lint here and asserts a clean exit.
+description: Lint fixtures for chassis_lint — bad code marked with expect_lint, good code unmarked. The chassis_lint test suite analyzes this package and asserts the annotations match exactly.
 version: 0.1.0
 publish_to: none
 
 environment:
-  sdk: ^3.6.2
+  sdk: ^3.13.0
 
 dependencies:
   flutter:
@@ -13,11 +13,12 @@ dependencies:
     path: ../../chassis
   chassis_flutter:
     path: ../../chassis_flutter
+  # Exercised by the chassis_no_freezed_message fixture. (provider needs no
+  # direct dependency: chassis_flutter re-exports Provider.)
+  freezed_annotation: ^3.0.0
 
-dev_dependencies:
-  custom_lint: ^0.8.1
-  chassis_lint:
-    path: ../
+# The plugin is wired in analysis_options.yaml, not here: an analyzer plugin
+# is not a package dependency of the code it analyzes.
 
 # chassis and chassis_flutter are workspace members resolved here from
 # outside the workspace: pin their source unambiguously.

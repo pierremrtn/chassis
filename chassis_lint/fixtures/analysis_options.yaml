@@ -7,11 +7,9 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
-  plugins:
-    - custom_lint
 
-custom_lint:
-  rules:
-    - chassis_visible_error_path
-    - chassis_no_await_in_view_model
-    - chassis_no_dispatch_in_widget
+# The chassis rules are warning rules: listing the plugin enables all of
+# them, no `diagnostics:` section needed.
+plugins:
+  chassis_lint:
+    path: ../

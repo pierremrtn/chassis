@@ -1,7 +1,9 @@
+import 'package:analyzer/analysis_rule/analysis_rule.dart';
+import 'package:analyzer/analysis_rule/rule_context.dart';
+import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/error/error.dart' show DiagnosticSeverity;
-import 'package:analyzer/error/listener.dart' show DiagnosticReporter;
-import 'package:custom_lint_builder/custom_lint_builder.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/error/error.dart';
 
 import 'types.dart';
 
@@ -11,45 +13,63 @@ import 'types.dart';
 /// method, inside instance members of a class whose supertype chain includes
 /// chassis_flutter's `ViewModel`. Platform async belongs in the widget;
 /// multi-step logic belongs in a handler.
-class ChassisNoAwaitInViewModel extends DartLintRule {
-  const ChassisNoAwaitInViewModel() : super(code: _code);
+class ChassisNoAwaitInViewModel extends AnalysisRule {
+  ChassisNoAwaitInViewModel()
+    : super(
+        name: 'chassis_no_await_in_view_model',
+        description:
+            'ViewModels are await-free: they dispatch messages '
+            'and hold UI state, nothing else.',
+      );
 
-  static const _code = LintCode(
-    name: 'chassis_no_await_in_view_model',
-    problemMessage: 'ViewModels dispatch messages; move platform '
-        'interactions to the widget and multi-step logic into a handler.',
-    errorSeverity: DiagnosticSeverity.WARNING,
+  static const LintCode code = LintCode(
+    'chassis_no_await_in_view_model',
+    'ViewModels dispatch messages; move platform interactions to the widget '
+        'and multi-step logic into a handler.',
+    severity: DiagnosticSeverity.WARNING,
   );
 
   @override
-  void run(
-    CustomLintResolver resolver,
-    DiagnosticReporter reporter,
-    CustomLintContext context,
-  ) {
-    context.registry.addAwaitExpression((node) {
-      if (!_isInInstanceMemberOfViewModel(node)) return;
-      reporter.atToken(node.awaitKeyword, _code);
-    });
+  LintCode get diagnosticCode => code;
 
-    context.registry.addMethodDeclaration((node) {
-      if (node.isStatic) return;
-      final keyword = node.body.keyword;
-      if (keyword == null || !node.body.isAsynchronous) return;
-      final classDeclaration = node.parent;
-      if (classDeclaration is! ClassDeclaration) return;
-      if (!_isViewModelDeclaration(classDeclaration)) return;
-      reporter.atToken(keyword, _code);
-    });
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    final visitor = _Visitor(this);
+    registry.addAwaitExpression(this, visitor);
+    registry.addMethodDeclaration(this, visitor);
+  }
+}
+
+class _Visitor(final ChassisNoAwaitInViewModel rule)
+    extends SimpleAstVisitor<void> {
+  @override
+  void visitAwaitExpression(AwaitExpression node) {
+    if (!_isInInstanceMemberOfViewModel(node)) return;
+    rule.reportAtToken(node.awaitKeyword);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (node.isStatic) return;
+    final keyword = node.body.keyword;
+    if (keyword == null || !node.body.isAsynchronous) return;
+    final classDeclaration = node.thisOrAncestorOfType<ClassDeclaration>();
+    if (classDeclaration == null) return;
+    if (!_isViewModelDeclaration(classDeclaration)) return;
+    rule.reportAtToken(keyword);
   }
 
   /// Whether [node] sits inside an instance member (method, getter, setter,
   /// or field initializer — including closures nested in them) of a class
   /// extending `ViewModel`.
   static bool _isInInstanceMemberOfViewModel(AstNode node) {
-    // Walk up to the class member that contains the node.
+    // Walk up to the class member that contains the node. (Members hang off
+    // the class's `ClassBody`, not the `ClassDeclaration` itself.)
     AstNode? member = node;
-    while (member != null && member.parent is! ClassDeclaration) {
+    while (member != null && member is! ClassMember) {
       member = member.parent;
     }
     if (member == null) return false;
@@ -61,8 +81,8 @@ class ChassisNoAwaitInViewModel extends DartLintRule {
     };
     if (isStatic) return false;
 
-    final classDeclaration = member.parent;
-    if (classDeclaration is! ClassDeclaration) return false;
+    final classDeclaration = member.thisOrAncestorOfType<ClassDeclaration>();
+    if (classDeclaration == null) return false;
     return _isViewModelDeclaration(classDeclaration);
   }
 

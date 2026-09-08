@@ -10,3 +10,4 @@ workspace:
   - chassis_builder
   - chassis_builder/example
   - chassis_builder/example_auth
+  - chassis_lint

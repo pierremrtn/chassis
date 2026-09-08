@@ -27,8 +27,8 @@ jobs:
           channel: stable
           cache: true
       # The root pub workspace covers chassis, chassis_flutter,
-      # chassis_builder, chassis_builder/example and
-      # chassis_builder/example_auth (see root pubspec.yaml).
+      # chassis_builder, chassis_builder/example, chassis_builder/example_auth
+      # and chassis_lint (see root pubspec.yaml).
       - run: flutter pub get
 
       - name: Analyze chassis
@@ -37,6 +37,8 @@ jobs:
         run: dart analyze --fatal-infos chassis_flutter
       - name: Analyze chassis_builder
         run: dart analyze --fatal-infos chassis_builder
+      - name: Analyze chassis_lint
+        run: dart analyze --fatal-infos chassis_lint
 
       - name: Test chassis
         run: dart test
@@ -47,18 +49,10 @@ jobs:
       - name: Test chassis_builder
         run: dart test
         working-directory: chassis_builder
-
-  chassis-lint:
-    name: chassis_lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dart-lang/setup-dart@v1
-      # chassis_lint is not a workspace member (custom_lint_builder 0.8.x
-      # pins analyzer ^8; the workspace pins >=12): it resolves standalone.
-      - run: dart pub get
-        working-directory: chassis_lint
-      - run: dart test
+      # Resolves chassis_lint/fixtures standalone and runs `dart analyze`
+      # there with the plugin enabled — needs the flutter CLI on PATH.
+      - name: Test chassis_lint
+        run: dart test
         working-directory: chassis_lint
 
   example-todo:
