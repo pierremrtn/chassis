@@ -1,0 +1,30 @@
+name: chassis_telemetry
+description: Runtime telemetry for chassis applications — records every ViewModel, dispatch, and state change as a typed, versioned trace consumed by the chassis viewer.
+version: 0.1.0
+repository: https://github.com/pierremrtn/chassis
+homepage: https://pierremrtn.github.io/chassis/
+topics:
+  - chassis
+  - telemetry
+  - tracing
+  - debugging
+  - architecture
+
+environment:
+  sdk: ^3.13.0
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  chassis: ^1.0.0
+  chassis_flutter: ^1.0.0
+  meta: ^1.16.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:

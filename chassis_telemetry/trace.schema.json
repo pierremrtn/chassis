@@ -1,0 +1,367 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pierremrtn.github.io/chassis/trace.schema.json",
+  "title": "TraceDocument",
+  "description": "A chassis telemetry trace: session header plus events, version 1. The contract between chassis_telemetry (producer) and the chassis viewer (consumer) — see TRACE_FORMAT.md. Readers ignore unknown fields and tolerate unknown enum values; breaking changes bump `version`.",
+  "type": "object",
+  "required": ["format", "version", "session", "events"],
+  "properties": {
+    "format": { "const": "chassis-trace" },
+    "version": { "const": 1 },
+    "session": { "$ref": "#/$defs/TraceSession" },
+    "events": { "type": "array", "items": { "$ref": "#/$defs/TraceEvent" } }
+  },
+  "$defs": {
+    "TraceHeaderLine": {
+      "title": "TraceHeaderLine",
+      "description": "First line of an NDJSON trace (file or live stream): the document without its events.",
+      "type": "object",
+      "required": ["format", "version", "session"],
+      "properties": {
+        "format": { "const": "chassis-trace" },
+        "version": { "const": 1 },
+        "session": { "$ref": "#/$defs/TraceSession" }
+      }
+    },
+    "TraceSession": {
+      "title": "TraceSession",
+      "type": "object",
+      "required": ["id", "startedAt", "handlers"],
+      "properties": {
+        "id": { "type": "string", "description": "Unique id of the recording session." },
+        "startedAt": { "type": "string", "format": "date-time", "description": "Wall-clock instant of t = 0 (UTC, ISO 8601)." },
+        "app": { "type": "string" },
+        "environment": { "type": "string" },
+        "device": { "type": "string" },
+        "platform": { "type": "string", "description": "android, iOS, macOS, windows, linux, fuchsia, web." },
+        "debug": { "type": "boolean" },
+        "recorder": { "type": "string", "description": "Producer, e.g. `chassis_telemetry 0.1.0`." },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+        "handlers": { "type": "array", "items": { "$ref": "#/$defs/TraceHandler" } }
+      }
+    },
+    "TraceHandler": {
+      "title": "TraceHandler",
+      "description": "One entry of the mediator's handler registry.",
+      "type": "object",
+      "required": ["message", "handler", "kind"],
+      "properties": {
+        "message": { "type": "string" },
+        "handler": { "type": "string" },
+        "kind": { "$ref": "#/$defs/HandlerKind" }
+      }
+    },
+    "HandlerKind": { "title": "HandlerKind", "type": "string", "enum": ["command", "read", "watch"] },
+    "VmRef": {
+      "title": "VmRef",
+      "description": "Identity of one ViewModel instance within the session.",
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string" },
+        "id": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "MessageRef": {
+      "title": "MessageRef",
+      "description": "A dispatched command or query: its type and its `params`.",
+      "type": "object",
+      "required": ["type", "params"],
+      "properties": {
+        "type": { "type": "string" },
+        "params": { "$ref": "#/$defs/Fields" }
+      }
+    },
+    "Fields": {
+      "title": "Fields",
+      "description": "A string-keyed map of encoded values.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Value" }
+    },
+    "Value": {
+      "title": "Value",
+      "description": "Any Dart value, encoded best-effort by ValueEncoder (TRACE_FORMAT.md § Values).",
+      "anyOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string" },
+        { "type": "array", "items": { "$ref": "#/$defs/Value" } },
+        { "$ref": "#/$defs/ValueObject" }
+      ]
+    },
+    "ValueObject": {
+      "title": "ValueObject",
+      "description": "An encoded object: `$type` names the Dart runtime type; fields are spread alongside. `$repr` is a toString fallback, `$value` a non-map toJson result, `$entries` the pairs of a non-string-keyed map. `$truncated` marks a cap (depth or items, with `omitted`), `$redacted` a secret-named key's value.",
+      "type": "object",
+      "properties": {
+        "$type": { "type": "string" },
+        "$repr": { "type": "string" },
+        "$value": { "$ref": "#/$defs/Value" },
+        "$entries": {
+          "type": "array",
+          "items": { "type": "array", "items": { "$ref": "#/$defs/Value" }, "minItems": 2, "maxItems": 2 }
+        },
+        "$truncated": { "type": "string", "enum": ["depth", "items"] },
+        "omitted": { "type": "integer" },
+        "$redacted": { "const": true }
+      },
+      "additionalProperties": { "$ref": "#/$defs/Value" }
+    },
+    "AsyncValue": {
+      "title": "AsyncValue",
+      "description": "An encoded Async<T>: `$type` is `AsyncData<T>`, `AsyncLoading<T>` or `AsyncError<T>`.",
+      "oneOf": [
+        { "$ref": "#/$defs/AsyncDataValue" },
+        { "$ref": "#/$defs/AsyncLoadingValue" },
+        { "$ref": "#/$defs/AsyncErrorValue" }
+      ]
+    },
+    "AsyncDataValue": {
+      "title": "AsyncDataValue",
+      "type": "object",
+      "required": ["$type", "value"],
+      "properties": {
+        "$type": { "type": "string", "pattern": "^AsyncData<" },
+        "value": { "$ref": "#/$defs/Value" }
+      }
+    },
+    "AsyncLoadingValue": {
+      "title": "AsyncLoadingValue",
+      "type": "object",
+      "required": ["$type", "previous"],
+      "properties": {
+        "$type": { "type": "string", "pattern": "^AsyncLoading<" },
+        "previous": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/AsyncDataValue" }] }
+      }
+    },
+    "AsyncErrorValue": {
+      "title": "AsyncErrorValue",
+      "type": "object",
+      "required": ["$type", "error", "stackTrace", "previous"],
+      "properties": {
+        "$type": { "type": "string", "pattern": "^AsyncError<" },
+        "error": { "$ref": "#/$defs/Value" },
+        "stackTrace": { "type": ["string", "null"] },
+        "previous": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/AsyncDataValue" }] }
+      }
+    },
+    "Policy": {
+      "title": "Policy",
+      "description": "The RunPolicy of a run/read.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "enum": ["concurrent", "restartable", "droppable", "sequential"] },
+        "debounceMs": { "type": "integer", "description": "Restartable only: the debounce window." }
+      }
+    },
+    "DispatchKind": { "title": "DispatchKind", "type": "string", "enum": ["command", "read"] },
+    "PolicyDecision": { "title": "PolicyDecision", "type": "string", "enum": ["immediate", "debounced", "dropped", "queued"] },
+    "RunInvalidation": { "title": "RunInvalidation", "type": "string", "enum": ["none", "superseded", "disposed"] },
+    "WatchEndReason": { "title": "WatchEndReason", "type": "string", "enum": ["done", "cancelled", "replaced", "disposed", "failedToStart"] },
+    "TraceEventKind": {
+      "title": "TraceEventKind",
+      "type": "string",
+      "enum": [
+        "viewModelCreated", "viewModelDisposed", "stateChanged", "eventSent",
+        "dispatchRequested", "policyOutcome", "dispatchSent", "resultReceived",
+        "watchStarted", "watchEmission", "watchEnded", "custom"
+      ]
+    },
+    "Envelope": {
+      "title": "Envelope",
+      "description": "Common to every event. `seq` is 1-based and dense; `t` is microseconds since `session.startedAt`.",
+      "type": "object",
+      "required": ["seq", "t", "kind"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "t": { "type": "integer", "minimum": 0 },
+        "kind": { "$ref": "#/$defs/TraceEventKind" },
+        "dispatchId": { "type": "integer", "description": "The flow this event belongs to (run/read/watch)." },
+        "vm": { "$ref": "#/$defs/VmRef" }
+      }
+    },
+    "TraceEvent": {
+      "title": "TraceEvent",
+      "description": "One event, discriminated by `kind`.",
+      "oneOf": [
+        { "$ref": "#/$defs/ViewModelCreatedEvent" },
+        { "$ref": "#/$defs/ViewModelDisposedEvent" },
+        { "$ref": "#/$defs/StateChangedEvent" },
+        { "$ref": "#/$defs/EventSentEvent" },
+        { "$ref": "#/$defs/DispatchRequestedEvent" },
+        { "$ref": "#/$defs/PolicyOutcomeEvent" },
+        { "$ref": "#/$defs/DispatchSentEvent" },
+        { "$ref": "#/$defs/ResultReceivedEvent" },
+        { "$ref": "#/$defs/WatchStartedEvent" },
+        { "$ref": "#/$defs/WatchEmissionEvent" },
+        { "$ref": "#/$defs/WatchEndedEvent" },
+        { "$ref": "#/$defs/CustomEvent" }
+      ]
+    },
+    "ViewModelCreatedEvent": {
+      "title": "ViewModelCreatedEvent",
+      "description": "A ViewModel was constructed; `state` is its initial state.",
+      "type": "object",
+      "required": ["seq", "t", "kind", "vm", "stateType", "state"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "viewModelCreated" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "stateType": { "type": "string" },
+        "state": { "$ref": "#/$defs/Value" }
+      }
+    },
+    "ViewModelDisposedEvent": {
+      "title": "ViewModelDisposedEvent",
+      "type": "object",
+      "required": ["seq", "t", "kind", "vm"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "viewModelDisposed" },
+        "vm": { "$ref": "#/$defs/VmRef" }
+      }
+    },
+    "StateChangedEvent": {
+      "title": "StateChangedEvent",
+      "description": "`setState` was called; `next` is the new state. The previous state is the ViewModel's last `next` (or its creation `state`).",
+      "type": "object",
+      "required": ["seq", "t", "kind", "vm", "stateType", "next"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "stateChanged" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "stateType": { "type": "string" },
+        "next": { "$ref": "#/$defs/Value" }
+      }
+    },
+    "EventSentEvent": {
+      "title": "EventSentEvent",
+      "description": "`sendEvent` was called. `buffered`: no listener yet, the event was buffered for the first one.",
+      "type": "object",
+      "required": ["seq", "t", "kind", "vm", "eventType", "event", "buffered"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "eventSent" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "eventType": { "type": "string" },
+        "event": { "$ref": "#/$defs/Value" },
+        "buffered": { "type": "boolean" }
+      }
+    },
+    "DispatchRequestedEvent": {
+      "title": "DispatchRequestedEvent",
+      "description": "A `run` (command) or `read` (read query) was called on a ViewModel; mints `dispatchId`.",
+      "type": "object",
+      "required": ["seq", "t", "kind", "vm", "dispatchId", "message", "messageKind", "key", "policy", "optimistic"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "dispatchRequested" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "dispatchId": { "type": "integer" },
+        "message": { "$ref": "#/$defs/MessageRef" },
+        "messageKind": { "$ref": "#/$defs/DispatchKind" },
+        "key": { "type": "string", "description": "The run key (defaults to the message type)." },
+        "policy": { "$ref": "#/$defs/Policy" },
+        "optimistic": { "type": "boolean" }
+      }
+    },
+    "PolicyOutcomeEvent": {
+      "title": "PolicyOutcomeEvent",
+      "description": "How the RunPolicy arbitrated the request. `dropped` ends the flow (`winnerDispatchId` names the in-flight run whose result it takes).",
+      "type": "object",
+      "required": ["seq", "t", "kind", "dispatchId", "decision"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "policyOutcome" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "dispatchId": { "type": "integer" },
+        "decision": { "$ref": "#/$defs/PolicyDecision" },
+        "winnerDispatchId": { "type": "integer" }
+      }
+    },
+    "DispatchSentEvent": {
+      "title": "DispatchSentEvent",
+      "description": "The message crossed to the mediator. `handler` is known when the recorder was installed through `Chassis.initialize`.",
+      "type": "object",
+      "required": ["seq", "t", "kind", "dispatchId", "message"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "dispatchSent" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "dispatchId": { "type": "integer" },
+        "message": { "$ref": "#/$defs/MessageRef" },
+        "handler": { "type": "string" }
+      }
+    },
+    "ResultReceivedEvent": {
+      "title": "ResultReceivedEvent",
+      "description": "The run completed (AsyncData or AsyncError — never loading). `invalidation` says whether the callbacks saw it. Duration = t − t(dispatchSent of the same flow).",
+      "type": "object",
+      "required": ["seq", "t", "kind", "dispatchId", "result", "invalidation", "wasOptimistic"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "resultReceived" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "dispatchId": { "type": "integer" },
+        "result": { "$ref": "#/$defs/AsyncValue" },
+        "invalidation": { "$ref": "#/$defs/RunInvalidation" },
+        "wasOptimistic": { "type": "boolean" }
+      }
+    },
+    "WatchStartedEvent": {
+      "title": "WatchStartedEvent",
+      "description": "`watch` was called; mints `dispatchId` for the subscription. `replacedPrevious`: an active watch on the same key was cancelled.",
+      "type": "object",
+      "required": ["seq", "t", "kind", "vm", "dispatchId", "query", "key", "replacedPrevious"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "watchStarted" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "dispatchId": { "type": "integer" },
+        "query": { "$ref": "#/$defs/MessageRef" },
+        "key": { "type": "string" },
+        "replacedPrevious": { "type": "boolean" },
+        "handler": { "type": "string" }
+      }
+    },
+    "WatchEmissionEvent": {
+      "title": "WatchEmissionEvent",
+      "description": "The watched stream emitted (AsyncData) or errored softly (AsyncError carrying the last data in `previous`).",
+      "type": "object",
+      "required": ["seq", "t", "kind", "dispatchId", "state"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "watchEmission" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "dispatchId": { "type": "integer" },
+        "state": { "$ref": "#/$defs/AsyncValue" }
+      }
+    },
+    "WatchEndedEvent": {
+      "title": "WatchEndedEvent",
+      "type": "object",
+      "required": ["seq", "t", "kind", "dispatchId", "reason"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "watchEnded" },
+        "vm": { "$ref": "#/$defs/VmRef" },
+        "dispatchId": { "type": "integer" },
+        "reason": { "$ref": "#/$defs/WatchEndReason" }
+      }
+    },
+    "CustomEvent": {
+      "title": "CustomEvent",
+      "description": "`Telemetry.log(name, data)` — infrastructure signals, system events, business annotations.",
+      "type": "object",
+      "required": ["seq", "t", "kind", "name", "data"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "custom" },
+        "name": { "type": "string" },
+        "data": { "$ref": "#/$defs/Fields" }
+      }
+    }
+  }
+}

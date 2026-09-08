@@ -1,0 +1,1920 @@
+{
+  "format": "chassis-trace",
+  "version": 1,
+  "session": {
+    "id": "sample",
+    "startedAt": "2026-08-23T10:29:23.006844Z",
+    "app": "evolveme",
+    "environment": "preprod",
+    "device": "Pixel 8 Pro · Android 15",
+    "platform": "android",
+    "debug": true,
+    "recorder": "chassis_telemetry 0.1.0",
+    "labels": {
+      "build": "412",
+      "flavor": "sample"
+    },
+    "handlers": [
+      {
+        "message": "LogMealCommand",
+        "handler": "LogMealHandler",
+        "kind": "command"
+      },
+      {
+        "message": "DeleteMealCommand",
+        "handler": "DeleteMealHandler",
+        "kind": "command"
+      },
+      {
+        "message": "UpdateWeightCommand",
+        "handler": "UpdateWeightHandler",
+        "kind": "command"
+      },
+      {
+        "message": "GetDailySummaryQuery",
+        "handler": "GetDailySummaryHandler",
+        "kind": "read"
+      },
+      {
+        "message": "SearchFoodQuery",
+        "handler": "SearchFoodHandler",
+        "kind": "read"
+      },
+      {
+        "message": "WatchDailyJournalQuery",
+        "handler": "WatchDailyJournalHandler",
+        "kind": "watch"
+      },
+      {
+        "message": "WatchWeightHistoryQuery",
+        "handler": "WatchWeightHistoryHandler",
+        "kind": "watch"
+      }
+    ]
+  },
+  "events": [
+    {
+      "seq": 1,
+      "t": 118,
+      "kind": "custom",
+      "name": "app.started",
+      "data": {
+        "coldStart": true
+      }
+    },
+    {
+      "seq": 2,
+      "t": 158,
+      "kind": "viewModelCreated",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "state": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncLoading<List<Meal>>",
+          "previous": null
+        },
+        "summary": {
+          "$type": "AsyncLoading<DailySummary>",
+          "previous": null
+        },
+        "lastLoggedId": null
+      }
+    },
+    {
+      "seq": 3,
+      "t": 182,
+      "kind": "watchStarted",
+      "dispatchId": 1,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "query": {
+        "type": "WatchDailyJournalQuery",
+        "params": {}
+      },
+      "key": "WatchDailyJournalQuery",
+      "replacedPrevious": false,
+      "handler": "WatchDailyJournalHandler"
+    },
+    {
+      "seq": 4,
+      "t": 199,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "next": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncLoading<List<Meal>>",
+          "previous": null
+        },
+        "summary": {
+          "$type": "AsyncLoading<DailySummary>",
+          "previous": null
+        },
+        "lastLoggedId": null
+      }
+    },
+    {
+      "seq": 5,
+      "t": 301,
+      "kind": "viewModelCreated",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "stateType": "WeightState",
+      "state": {
+        "$type": "WeightState",
+        "history": {
+          "$type": "AsyncLoading<List<WeightEntry>>",
+          "previous": null
+        },
+        "update": {
+          "$type": "AsyncData<void>",
+          "value": null
+        }
+      }
+    },
+    {
+      "seq": 6,
+      "t": 310,
+      "kind": "watchStarted",
+      "dispatchId": 2,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "query": {
+        "type": "WatchWeightHistoryQuery",
+        "params": {}
+      },
+      "key": "WatchWeightHistoryQuery",
+      "replacedPrevious": false,
+      "handler": "WatchWeightHistoryHandler"
+    },
+    {
+      "seq": 7,
+      "t": 322,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "stateType": "WeightState",
+      "next": {
+        "$type": "WeightState",
+        "history": {
+          "$type": "AsyncLoading<List<WeightEntry>>",
+          "previous": null
+        },
+        "update": {
+          "$type": "AsyncData<void>",
+          "value": null
+        }
+      }
+    },
+    {
+      "seq": 8,
+      "t": 496,
+      "kind": "watchEmission",
+      "dispatchId": 1,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "state": {
+        "$type": "AsyncData<List<Meal>>",
+        "value": []
+      }
+    },
+    {
+      "seq": 9,
+      "t": 534,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "next": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncData<List<Meal>>",
+          "value": []
+        },
+        "summary": {
+          "$type": "AsyncLoading<DailySummary>",
+          "previous": null
+        },
+        "lastLoggedId": null
+      }
+    },
+    {
+      "seq": 10,
+      "t": 588,
+      "kind": "watchEmission",
+      "dispatchId": 2,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "state": {
+        "$type": "AsyncData<List<WeightEntry>>",
+        "value": [
+          {
+            "$type": "WeightEntry",
+            "kg": 74.2,
+            "at": {
+              "$type": "DateTime",
+              "$repr": "2026-08-20T07:00:00.000Z"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "seq": 11,
+      "t": 611,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "stateType": "WeightState",
+      "next": {
+        "$type": "WeightState",
+        "history": {
+          "$type": "AsyncData<List<WeightEntry>>",
+          "value": [
+            {
+              "$type": "WeightEntry",
+              "kg": 74.2,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-20T07:00:00.000Z"
+              }
+            }
+          ]
+        },
+        "update": {
+          "$type": "AsyncData<void>",
+          "value": null
+        }
+      }
+    },
+    {
+      "seq": 12,
+      "t": 7613,
+      "kind": "dispatchRequested",
+      "dispatchId": 3,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "LogMealCommand",
+        "params": {
+          "name": "Greek yogurt, 200 g",
+          "kcal": 142
+        }
+      },
+      "messageKind": "command",
+      "key": "LogMealCommand",
+      "policy": {
+        "type": "droppable"
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 13,
+      "t": 7622,
+      "kind": "policyOutcome",
+      "dispatchId": 3,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "decision": "immediate"
+    },
+    {
+      "seq": 14,
+      "t": 7636,
+      "kind": "dispatchSent",
+      "dispatchId": 3,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "LogMealCommand",
+        "params": {
+          "name": "Greek yogurt, 200 g",
+          "kcal": 142
+        }
+      },
+      "handler": "LogMealHandler"
+    },
+    {
+      "seq": 15,
+      "t": 7699,
+      "kind": "dispatchRequested",
+      "dispatchId": 4,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "LogMealCommand",
+        "params": {
+          "name": "Greek yogurt, 200 g",
+          "kcal": 142
+        }
+      },
+      "messageKind": "command",
+      "key": "LogMealCommand",
+      "policy": {
+        "type": "droppable"
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 16,
+      "t": 7803,
+      "kind": "policyOutcome",
+      "dispatchId": 4,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "decision": "dropped",
+      "winnerDispatchId": 3
+    },
+    {
+      "seq": 17,
+      "t": 51168,
+      "kind": "resultReceived",
+      "dispatchId": 3,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "result": {
+        "$type": "AsyncData<Meal>",
+        "value": {
+          "$type": "Meal",
+          "id": "8f21-b0",
+          "name": "Greek yogurt, 200 g",
+          "kcal": 142,
+          "macros": {
+            "$type": "Macros",
+            "protein": 18.4,
+            "carbs": 9.1
+          },
+          "loggedAt": {
+            "$type": "DateTime",
+            "$repr": "2026-08-21T19:02:11.000Z"
+          }
+        }
+      },
+      "invalidation": "none",
+      "wasOptimistic": false
+    },
+    {
+      "seq": 18,
+      "t": 51200,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "next": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncData<List<Meal>>",
+          "value": []
+        },
+        "summary": {
+          "$type": "AsyncLoading<DailySummary>",
+          "previous": null
+        },
+        "lastLoggedId": "8f21-b0"
+      }
+    },
+    {
+      "seq": 19,
+      "t": 51214,
+      "kind": "eventSent",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "eventType": "MealLogged",
+      "event": {
+        "$type": "MealLogged",
+        "id": "8f21-b0"
+      },
+      "buffered": true
+    },
+    {
+      "seq": 20,
+      "t": 51324,
+      "kind": "watchEmission",
+      "dispatchId": 1,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "state": {
+        "$type": "AsyncData<List<Meal>>",
+        "value": [
+          {
+            "$type": "Meal",
+            "id": "8f21-b0",
+            "name": "Greek yogurt, 200 g",
+            "kcal": 142,
+            "macros": {
+              "$type": "Macros",
+              "protein": 18.4,
+              "carbs": 9.1
+            },
+            "loggedAt": {
+              "$type": "DateTime",
+              "$repr": "2026-08-21T19:02:11.000Z"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "seq": 21,
+      "t": 51356,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "next": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncData<List<Meal>>",
+          "value": [
+            {
+              "$type": "Meal",
+              "id": "8f21-b0",
+              "name": "Greek yogurt, 200 g",
+              "kcal": 142,
+              "macros": {
+                "$type": "Macros",
+                "protein": 18.4,
+                "carbs": 9.1
+              },
+              "loggedAt": {
+                "$type": "DateTime",
+                "$repr": "2026-08-21T19:02:11.000Z"
+              }
+            }
+          ]
+        },
+        "summary": {
+          "$type": "AsyncLoading<DailySummary>",
+          "previous": null
+        },
+        "lastLoggedId": "8f21-b0"
+      }
+    },
+    {
+      "seq": 22,
+      "t": 58916,
+      "kind": "dispatchRequested",
+      "dispatchId": 5,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "GetDailySummaryQuery",
+        "params": {}
+      },
+      "messageKind": "read",
+      "key": "GetDailySummaryQuery",
+      "policy": {
+        "type": "restartable",
+        "debounceMs": 0
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 23,
+      "t": 58923,
+      "kind": "policyOutcome",
+      "dispatchId": 5,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "decision": "immediate"
+    },
+    {
+      "seq": 24,
+      "t": 58979,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "next": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncData<List<Meal>>",
+          "value": [
+            {
+              "$type": "Meal",
+              "id": "8f21-b0",
+              "name": "Greek yogurt, 200 g",
+              "kcal": 142,
+              "macros": {
+                "$type": "Macros",
+                "protein": 18.4,
+                "carbs": 9.1
+              },
+              "loggedAt": {
+                "$type": "DateTime",
+                "$repr": "2026-08-21T19:02:11.000Z"
+              }
+            }
+          ]
+        },
+        "summary": {
+          "$type": "AsyncLoading<DailySummary>",
+          "previous": null
+        },
+        "lastLoggedId": "8f21-b0"
+      }
+    },
+    {
+      "seq": 25,
+      "t": 58986,
+      "kind": "dispatchSent",
+      "dispatchId": 5,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "GetDailySummaryQuery",
+        "params": {}
+      },
+      "handler": "GetDailySummaryHandler"
+    },
+    {
+      "seq": 26,
+      "t": 92274,
+      "kind": "resultReceived",
+      "dispatchId": 5,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "result": {
+        "$type": "AsyncData<DailySummary>",
+        "value": {
+          "$type": "DailySummary",
+          "totalKcal": 142,
+          "goal": 2100
+        }
+      },
+      "invalidation": "none",
+      "wasOptimistic": false
+    },
+    {
+      "seq": 27,
+      "t": 92339,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "next": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncData<List<Meal>>",
+          "value": [
+            {
+              "$type": "Meal",
+              "id": "8f21-b0",
+              "name": "Greek yogurt, 200 g",
+              "kcal": 142,
+              "macros": {
+                "$type": "Macros",
+                "protein": 18.4,
+                "carbs": 9.1
+              },
+              "loggedAt": {
+                "$type": "DateTime",
+                "$repr": "2026-08-21T19:02:11.000Z"
+              }
+            }
+          ]
+        },
+        "summary": {
+          "$type": "AsyncData<DailySummary>",
+          "value": {
+            "$type": "DailySummary",
+            "totalKcal": 142,
+            "goal": 2100
+          }
+        },
+        "lastLoggedId": "8f21-b0"
+      }
+    },
+    {
+      "seq": 28,
+      "t": 100116,
+      "kind": "viewModelCreated",
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "stateType": "FoodSearchState",
+      "state": {
+        "$type": "FoodSearchState",
+        "text": "",
+        "hits": {
+          "$type": "AsyncData<List<Food>>",
+          "value": []
+        }
+      }
+    },
+    {
+      "seq": 29,
+      "t": 100133,
+      "kind": "dispatchRequested",
+      "dispatchId": 6,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "message": {
+        "type": "SearchFoodQuery",
+        "params": {
+          "text": "g"
+        }
+      },
+      "messageKind": "read",
+      "key": "SearchFoodQuery",
+      "policy": {
+        "type": "restartable",
+        "debounceMs": 30
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 30,
+      "t": 100137,
+      "kind": "policyOutcome",
+      "dispatchId": 6,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "decision": "debounced"
+    },
+    {
+      "seq": 31,
+      "t": 100171,
+      "kind": "dispatchRequested",
+      "dispatchId": 7,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "message": {
+        "type": "SearchFoodQuery",
+        "params": {
+          "text": "gr"
+        }
+      },
+      "messageKind": "read",
+      "key": "SearchFoodQuery",
+      "policy": {
+        "type": "restartable",
+        "debounceMs": 30
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 32,
+      "t": 100174,
+      "kind": "policyOutcome",
+      "dispatchId": 7,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "decision": "debounced"
+    },
+    {
+      "seq": 33,
+      "t": 100208,
+      "kind": "dispatchRequested",
+      "dispatchId": 8,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "message": {
+        "type": "SearchFoodQuery",
+        "params": {
+          "text": "gre"
+        }
+      },
+      "messageKind": "read",
+      "key": "SearchFoodQuery",
+      "policy": {
+        "type": "restartable",
+        "debounceMs": 30
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 34,
+      "t": 100211,
+      "kind": "policyOutcome",
+      "dispatchId": 8,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "decision": "debounced"
+    },
+    {
+      "seq": 35,
+      "t": 133410,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "stateType": "FoodSearchState",
+      "next": {
+        "$type": "FoodSearchState",
+        "text": "gre",
+        "hits": {
+          "$type": "AsyncLoading<List<Food>>",
+          "previous": {
+            "$type": "AsyncData<List<Food>>",
+            "value": []
+          }
+        }
+      }
+    },
+    {
+      "seq": 36,
+      "t": 133421,
+      "kind": "dispatchSent",
+      "dispatchId": 8,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "message": {
+        "type": "SearchFoodQuery",
+        "params": {
+          "text": "gre"
+        }
+      },
+      "handler": "SearchFoodHandler"
+    },
+    {
+      "seq": 37,
+      "t": 162264,
+      "kind": "resultReceived",
+      "dispatchId": 8,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "result": {
+        "$type": "AsyncData<List<Food>>",
+        "value": [
+          {
+            "$type": "Food",
+            "name": "Greek yogurt",
+            "kcalPer100g": 59
+          }
+        ]
+      },
+      "invalidation": "none",
+      "wasOptimistic": false
+    },
+    {
+      "seq": 38,
+      "t": 162409,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "stateType": "FoodSearchState",
+      "next": {
+        "$type": "FoodSearchState",
+        "text": "gre",
+        "hits": {
+          "$type": "AsyncData<List<Food>>",
+          "value": [
+            {
+              "$type": "Food",
+              "name": "Greek yogurt",
+              "kcalPer100g": 59
+            }
+          ]
+        }
+      }
+    },
+    {
+      "seq": 39,
+      "t": 162529,
+      "kind": "dispatchRequested",
+      "dispatchId": 9,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "message": {
+        "type": "SearchFoodQuery",
+        "params": {
+          "text": "grap"
+        }
+      },
+      "messageKind": "read",
+      "key": "SearchFoodQuery",
+      "policy": {
+        "type": "restartable",
+        "debounceMs": 30
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 40,
+      "t": 162557,
+      "kind": "policyOutcome",
+      "dispatchId": 9,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "decision": "debounced"
+    },
+    {
+      "seq": 41,
+      "t": 196634,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "stateType": "FoodSearchState",
+      "next": {
+        "$type": "FoodSearchState",
+        "text": "grap",
+        "hits": {
+          "$type": "AsyncLoading<List<Food>>",
+          "previous": {
+            "$type": "AsyncData<List<Food>>",
+            "value": [
+              {
+                "$type": "Food",
+                "name": "Greek yogurt",
+                "kcalPer100g": 59
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seq": 42,
+      "t": 196717,
+      "kind": "dispatchSent",
+      "dispatchId": 9,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "message": {
+        "type": "SearchFoodQuery",
+        "params": {
+          "text": "grap"
+        }
+      },
+      "handler": "SearchFoodHandler"
+    },
+    {
+      "seq": 43,
+      "t": 198666,
+      "kind": "dispatchRequested",
+      "dispatchId": 10,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "message": {
+        "type": "SearchFoodQuery",
+        "params": {
+          "text": "grape"
+        }
+      },
+      "messageKind": "read",
+      "key": "SearchFoodQuery",
+      "policy": {
+        "type": "restartable",
+        "debounceMs": 30
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 44,
+      "t": 198703,
+      "kind": "policyOutcome",
+      "dispatchId": 10,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "decision": "debounced"
+    },
+    {
+      "seq": 45,
+      "t": 223130,
+      "kind": "resultReceived",
+      "dispatchId": 9,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "result": {
+        "$type": "AsyncData<List<Food>>",
+        "value": [
+          {
+            "$type": "Food",
+            "name": "Grapes",
+            "kcalPer100g": 69
+          }
+        ]
+      },
+      "invalidation": "superseded",
+      "wasOptimistic": false
+    },
+    {
+      "seq": 46,
+      "t": 231181,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "stateType": "FoodSearchState",
+      "next": {
+        "$type": "FoodSearchState",
+        "text": "grape",
+        "hits": {
+          "$type": "AsyncLoading<List<Food>>",
+          "previous": {
+            "$type": "AsyncData<List<Food>>",
+            "value": [
+              {
+                "$type": "Food",
+                "name": "Greek yogurt",
+                "kcalPer100g": 59
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "seq": 47,
+      "t": 231238,
+      "kind": "dispatchSent",
+      "dispatchId": 10,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "message": {
+        "type": "SearchFoodQuery",
+        "params": {
+          "text": "grape"
+        }
+      },
+      "handler": "SearchFoodHandler"
+    },
+    {
+      "seq": 48,
+      "t": 259415,
+      "kind": "resultReceived",
+      "dispatchId": 10,
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "result": {
+        "$type": "AsyncData<List<Food>>",
+        "value": [
+          {
+            "$type": "Food",
+            "name": "Grapes",
+            "kcalPer100g": 69
+          }
+        ]
+      },
+      "invalidation": "none",
+      "wasOptimistic": false
+    },
+    {
+      "seq": 49,
+      "t": 259518,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      },
+      "stateType": "FoodSearchState",
+      "next": {
+        "$type": "FoodSearchState",
+        "text": "grape",
+        "hits": {
+          "$type": "AsyncData<List<Food>>",
+          "value": [
+            {
+              "$type": "Food",
+              "name": "Grapes",
+              "kcalPer100g": 69
+            }
+          ]
+        }
+      }
+    },
+    {
+      "seq": 50,
+      "t": 267267,
+      "kind": "dispatchRequested",
+      "dispatchId": 11,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "message": {
+        "type": "UpdateWeightCommand",
+        "params": {
+          "kg": 73.9
+        }
+      },
+      "messageKind": "command",
+      "key": "UpdateWeightCommand",
+      "policy": {
+        "type": "sequential"
+      },
+      "optimistic": true
+    },
+    {
+      "seq": 51,
+      "t": 267301,
+      "kind": "policyOutcome",
+      "dispatchId": 11,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "decision": "immediate"
+    },
+    {
+      "seq": 52,
+      "t": 267660,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "stateType": "WeightState",
+      "next": {
+        "$type": "WeightState",
+        "history": {
+          "$type": "AsyncData<List<WeightEntry>>",
+          "value": [
+            {
+              "$type": "WeightEntry",
+              "kg": 74.2,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-20T07:00:00.000Z"
+              }
+            }
+          ]
+        },
+        "update": {
+          "$type": "AsyncData<void>",
+          "value": null
+        }
+      }
+    },
+    {
+      "seq": 53,
+      "t": 267704,
+      "kind": "dispatchSent",
+      "dispatchId": 11,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "message": {
+        "type": "UpdateWeightCommand",
+        "params": {
+          "kg": 73.9
+        }
+      },
+      "handler": "UpdateWeightHandler"
+    },
+    {
+      "seq": 54,
+      "t": 268064,
+      "kind": "dispatchRequested",
+      "dispatchId": 12,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "message": {
+        "type": "UpdateWeightCommand",
+        "params": {
+          "kg": 73.8
+        }
+      },
+      "messageKind": "command",
+      "key": "UpdateWeightCommand",
+      "policy": {
+        "type": "sequential"
+      },
+      "optimistic": true
+    },
+    {
+      "seq": 55,
+      "t": 268080,
+      "kind": "policyOutcome",
+      "dispatchId": 12,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "decision": "queued"
+    },
+    {
+      "seq": 56,
+      "t": 285863,
+      "kind": "resultReceived",
+      "dispatchId": 11,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "result": {
+        "$type": "AsyncData<void>",
+        "value": null
+      },
+      "invalidation": "none",
+      "wasOptimistic": true
+    },
+    {
+      "seq": 57,
+      "t": 286064,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "stateType": "WeightState",
+      "next": {
+        "$type": "WeightState",
+        "history": {
+          "$type": "AsyncData<List<WeightEntry>>",
+          "value": [
+            {
+              "$type": "WeightEntry",
+              "kg": 74.2,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-20T07:00:00.000Z"
+              }
+            }
+          ]
+        },
+        "update": {
+          "$type": "AsyncData<void>",
+          "value": null
+        }
+      }
+    },
+    {
+      "seq": 58,
+      "t": 286204,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "stateType": "WeightState",
+      "next": {
+        "$type": "WeightState",
+        "history": {
+          "$type": "AsyncData<List<WeightEntry>>",
+          "value": [
+            {
+              "$type": "WeightEntry",
+              "kg": 74.2,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-20T07:00:00.000Z"
+              }
+            }
+          ]
+        },
+        "update": {
+          "$type": "AsyncData<void>",
+          "value": null
+        }
+      }
+    },
+    {
+      "seq": 59,
+      "t": 286235,
+      "kind": "dispatchSent",
+      "dispatchId": 12,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "message": {
+        "type": "UpdateWeightCommand",
+        "params": {
+          "kg": 73.8
+        }
+      },
+      "handler": "UpdateWeightHandler"
+    },
+    {
+      "seq": 60,
+      "t": 286829,
+      "kind": "watchEmission",
+      "dispatchId": 2,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "state": {
+        "$type": "AsyncData<List<WeightEntry>>",
+        "value": [
+          {
+            "$type": "WeightEntry",
+            "kg": 74.2,
+            "at": {
+              "$type": "DateTime",
+              "$repr": "2026-08-20T07:00:00.000Z"
+            }
+          },
+          {
+            "$type": "WeightEntry",
+            "kg": 73.9,
+            "at": {
+              "$type": "DateTime",
+              "$repr": "2026-08-21T07:00:00.000Z"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "seq": 61,
+      "t": 286948,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "stateType": "WeightState",
+      "next": {
+        "$type": "WeightState",
+        "history": {
+          "$type": "AsyncData<List<WeightEntry>>",
+          "value": [
+            {
+              "$type": "WeightEntry",
+              "kg": 74.2,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-20T07:00:00.000Z"
+              }
+            },
+            {
+              "$type": "WeightEntry",
+              "kg": 73.9,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-21T07:00:00.000Z"
+              }
+            }
+          ]
+        },
+        "update": {
+          "$type": "AsyncData<void>",
+          "value": null
+        }
+      }
+    },
+    {
+      "seq": 62,
+      "t": 304988,
+      "kind": "resultReceived",
+      "dispatchId": 12,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "result": {
+        "$type": "AsyncData<void>",
+        "value": null
+      },
+      "invalidation": "none",
+      "wasOptimistic": true
+    },
+    {
+      "seq": 63,
+      "t": 305191,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "stateType": "WeightState",
+      "next": {
+        "$type": "WeightState",
+        "history": {
+          "$type": "AsyncData<List<WeightEntry>>",
+          "value": [
+            {
+              "$type": "WeightEntry",
+              "kg": 74.2,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-20T07:00:00.000Z"
+              }
+            },
+            {
+              "$type": "WeightEntry",
+              "kg": 73.9,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-21T07:00:00.000Z"
+              }
+            }
+          ]
+        },
+        "update": {
+          "$type": "AsyncData<void>",
+          "value": null
+        }
+      }
+    },
+    {
+      "seq": 64,
+      "t": 305541,
+      "kind": "watchEmission",
+      "dispatchId": 2,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "state": {
+        "$type": "AsyncData<List<WeightEntry>>",
+        "value": [
+          {
+            "$type": "WeightEntry",
+            "kg": 74.2,
+            "at": {
+              "$type": "DateTime",
+              "$repr": "2026-08-20T07:00:00.000Z"
+            }
+          },
+          {
+            "$type": "WeightEntry",
+            "kg": 73.9,
+            "at": {
+              "$type": "DateTime",
+              "$repr": "2026-08-21T07:00:00.000Z"
+            }
+          },
+          {
+            "$type": "WeightEntry",
+            "kg": 73.8,
+            "at": {
+              "$type": "DateTime",
+              "$repr": "2026-08-21T07:00:00.000Z"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "seq": 65,
+      "t": 305712,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "stateType": "WeightState",
+      "next": {
+        "$type": "WeightState",
+        "history": {
+          "$type": "AsyncData<List<WeightEntry>>",
+          "value": [
+            {
+              "$type": "WeightEntry",
+              "kg": 74.2,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-20T07:00:00.000Z"
+              }
+            },
+            {
+              "$type": "WeightEntry",
+              "kg": 73.9,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-21T07:00:00.000Z"
+              }
+            },
+            {
+              "$type": "WeightEntry",
+              "kg": 73.8,
+              "at": {
+                "$type": "DateTime",
+                "$repr": "2026-08-21T07:00:00.000Z"
+              }
+            }
+          ]
+        },
+        "update": {
+          "$type": "AsyncData<void>",
+          "value": null
+        }
+      }
+    },
+    {
+      "seq": 66,
+      "t": 312559,
+      "kind": "dispatchRequested",
+      "dispatchId": 13,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "GetDailySummaryQuery",
+        "params": {}
+      },
+      "messageKind": "read",
+      "key": "GetDailySummaryQuery",
+      "policy": {
+        "type": "restartable",
+        "debounceMs": 0
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 67,
+      "t": 312583,
+      "kind": "policyOutcome",
+      "dispatchId": 13,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "decision": "immediate"
+    },
+    {
+      "seq": 68,
+      "t": 312736,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "next": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncData<List<Meal>>",
+          "value": [
+            {
+              "$type": "Meal",
+              "id": "8f21-b0",
+              "name": "Greek yogurt, 200 g",
+              "kcal": 142,
+              "macros": {
+                "$type": "Macros",
+                "protein": 18.4,
+                "carbs": 9.1
+              },
+              "loggedAt": {
+                "$type": "DateTime",
+                "$repr": "2026-08-21T19:02:11.000Z"
+              }
+            }
+          ]
+        },
+        "summary": {
+          "$type": "AsyncLoading<DailySummary>",
+          "previous": {
+            "$type": "AsyncData<DailySummary>",
+            "value": {
+              "$type": "DailySummary",
+              "totalKcal": 142,
+              "goal": 2100
+            }
+          }
+        },
+        "lastLoggedId": "8f21-b0"
+      }
+    },
+    {
+      "seq": 69,
+      "t": 312752,
+      "kind": "dispatchSent",
+      "dispatchId": 13,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "GetDailySummaryQuery",
+        "params": {}
+      },
+      "handler": "GetDailySummaryHandler"
+    },
+    {
+      "seq": 70,
+      "t": 345971,
+      "kind": "resultReceived",
+      "dispatchId": 13,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "result": {
+        "$type": "AsyncError<DailySummary>",
+        "error": {
+          "$type": "TimeoutFailure",
+          "$repr": "TimeoutException: summary service did not answer"
+        },
+        "stackTrace": "#0      InMemoryJournalRepository.summary (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:115:22)\n<asynchronous suspension>\n#1      ViewModel._executeRun (package:chassis_flutter/src/view_model/view_model.dart:943:26)\n<asynchronous suspension>\n#2      recordScenario (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:430:3)\n<asynchronous suspension>\n#3      main.<anonymous closure> (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:552:19)\n<asynchronous suspension>\n#4      Declarer.test.<anonymous closure>.<anonymous closure> (package:test_api/src/backend/declarer.dart:253:15)\n<asynchronous suspension>\n#5      Declarer.test.<anonymous closure> (package:test_api/src/backend/declarer.dart:250:11)\n<asynchronous suspension>\n#6      Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:9)\n<asynchronous suspension>\n",
+        "previous": {
+          "$type": "AsyncData<DailySummary>",
+          "value": {
+            "$type": "DailySummary",
+            "totalKcal": 142,
+            "goal": 2100
+          }
+        }
+      },
+      "invalidation": "none",
+      "wasOptimistic": false
+    },
+    {
+      "seq": 71,
+      "t": 346316,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "next": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncData<List<Meal>>",
+          "value": [
+            {
+              "$type": "Meal",
+              "id": "8f21-b0",
+              "name": "Greek yogurt, 200 g",
+              "kcal": 142,
+              "macros": {
+                "$type": "Macros",
+                "protein": 18.4,
+                "carbs": 9.1
+              },
+              "loggedAt": {
+                "$type": "DateTime",
+                "$repr": "2026-08-21T19:02:11.000Z"
+              }
+            }
+          ]
+        },
+        "summary": {
+          "$type": "AsyncError<DailySummary>",
+          "error": {
+            "$type": "TimeoutFailure",
+            "$repr": "TimeoutException: summary service did not answer"
+          },
+          "stackTrace": "#0      InMemoryJournalRepository.summary (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:115:22)\n<asynchronous suspension>\n#1      ViewModel._executeRun (package:chassis_flutter/src/view_model/view_model.dart:943:26)\n<asynchronous suspension>\n#2      recordScenario (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:430:3)\n<asynchronous suspension>\n#3      main.<anonymous closure> (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:552:19)\n<asynchronous suspension>\n#4      Declarer.test.<anonymous closure>.<anonymous closure> (package:test_api/src/backend/declarer.dart:253:15)\n<asynchronous suspension>\n#5      Declarer.test.<anonymous closure> (package:test_api/src/backend/declarer.dart:250:11)\n<asynchronous suspension>\n#6      Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:9)\n<asynchronous suspension>\n",
+          "previous": {
+            "$type": "AsyncData<DailySummary>",
+            "value": {
+              "$type": "DailySummary",
+              "totalKcal": 142,
+              "goal": 2100
+            }
+          }
+        },
+        "lastLoggedId": "8f21-b0"
+      }
+    },
+    {
+      "seq": 72,
+      "t": 346368,
+      "kind": "custom",
+      "name": "session.expired",
+      "data": {
+        "status": 401,
+        "token": {
+          "$redacted": true
+        }
+      }
+    },
+    {
+      "seq": 73,
+      "t": 353952,
+      "kind": "dispatchRequested",
+      "dispatchId": 14,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "DeleteMealCommand",
+        "params": {
+          "id": "8f21-b0"
+        }
+      },
+      "messageKind": "command",
+      "key": "DeleteMealCommand",
+      "policy": {
+        "type": "sequential"
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 74,
+      "t": 353978,
+      "kind": "policyOutcome",
+      "dispatchId": 14,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "decision": "immediate"
+    },
+    {
+      "seq": 75,
+      "t": 354009,
+      "kind": "dispatchSent",
+      "dispatchId": 14,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "DeleteMealCommand",
+        "params": {
+          "id": "8f21-b0"
+        }
+      },
+      "handler": "DeleteMealHandler"
+    },
+    {
+      "seq": 76,
+      "t": 354284,
+      "kind": "dispatchRequested",
+      "dispatchId": 15,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "DeleteMealCommand",
+        "params": {
+          "id": "8f21-b0"
+        }
+      },
+      "messageKind": "command",
+      "key": "DeleteMealCommand",
+      "policy": {
+        "type": "sequential"
+      },
+      "optimistic": false
+    },
+    {
+      "seq": 77,
+      "t": 354295,
+      "kind": "policyOutcome",
+      "dispatchId": 15,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "decision": "queued"
+    },
+    {
+      "seq": 78,
+      "t": 377355,
+      "kind": "resultReceived",
+      "dispatchId": 14,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "result": {
+        "$type": "AsyncData<void>",
+        "value": null
+      },
+      "invalidation": "none",
+      "wasOptimistic": false
+    },
+    {
+      "seq": 79,
+      "t": 377468,
+      "kind": "dispatchSent",
+      "dispatchId": 15,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "message": {
+        "type": "DeleteMealCommand",
+        "params": {
+          "id": "8f21-b0"
+        }
+      },
+      "handler": "DeleteMealHandler"
+    },
+    {
+      "seq": 80,
+      "t": 377877,
+      "kind": "watchEmission",
+      "dispatchId": 1,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "state": {
+        "$type": "AsyncData<List<Meal>>",
+        "value": []
+      }
+    },
+    {
+      "seq": 81,
+      "t": 378141,
+      "kind": "stateChanged",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "stateType": "JournalState",
+      "next": {
+        "$type": "JournalState",
+        "entries": {
+          "$type": "AsyncData<List<Meal>>",
+          "value": []
+        },
+        "summary": {
+          "$type": "AsyncError<DailySummary>",
+          "error": {
+            "$type": "TimeoutFailure",
+            "$repr": "TimeoutException: summary service did not answer"
+          },
+          "stackTrace": "#0      InMemoryJournalRepository.summary (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:115:22)\n<asynchronous suspension>\n#1      ViewModel._executeRun (package:chassis_flutter/src/view_model/view_model.dart:943:26)\n<asynchronous suspension>\n#2      recordScenario (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:430:3)\n<asynchronous suspension>\n#3      main.<anonymous closure> (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:552:19)\n<asynchronous suspension>\n#4      Declarer.test.<anonymous closure>.<anonymous closure> (package:test_api/src/backend/declarer.dart:253:15)\n<asynchronous suspension>\n#5      Declarer.test.<anonymous closure> (package:test_api/src/backend/declarer.dart:250:11)\n<asynchronous suspension>\n#6      Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:9)\n<asynchronous suspension>\n",
+          "previous": {
+            "$type": "AsyncData<DailySummary>",
+            "value": {
+              "$type": "DailySummary",
+              "totalKcal": 142,
+              "goal": 2100
+            }
+          }
+        },
+        "lastLoggedId": "8f21-b0"
+      }
+    },
+    {
+      "seq": 82,
+      "t": 400890,
+      "kind": "resultReceived",
+      "dispatchId": 15,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "result": {
+        "$type": "AsyncError<void>",
+        "error": {
+          "$type": "StateError",
+          "$repr": "Bad state: journal entry 8f21-b0 was already removed"
+        },
+        "stackTrace": "#0      InMemoryJournalRepository.deleteMeal (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:106:7)\n<asynchronous suspension>\n#1      ViewModel._executeRun (package:chassis_flutter/src/view_model/view_model.dart:943:26)\n<asynchronous suspension>\n#2      Future.wait.<anonymous closure> (dart:async/future.dart:567:21)\n<asynchronous suspension>\n#3      recordScenario (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:439:3)\n<asynchronous suspension>\n#4      main.<anonymous closure> (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:552:19)\n<asynchronous suspension>\n#5      Declarer.test.<anonymous closure>.<anonymous closure> (package:test_api/src/backend/declarer.dart:253:15)\n<asynchronous suspension>\n#6      Declarer.test.<anonymous closure> (package:test_api/src/backend/declarer.dart:250:11)\n<asynchronous suspension>\n#7      Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:9)\n<asynchronous suspension>\n",
+        "previous": null
+      },
+      "invalidation": "none",
+      "wasOptimistic": false
+    },
+    {
+      "seq": 83,
+      "t": 400954,
+      "kind": "eventSent",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "eventType": "JournalFailed",
+      "event": {
+        "$type": "JournalFailed",
+        "error": {
+          "$type": "StateError",
+          "$repr": "Bad state: journal entry 8f21-b0 was already removed"
+        }
+      },
+      "buffered": true
+    },
+    {
+      "seq": 84,
+      "t": 408769,
+      "kind": "watchEnded",
+      "dispatchId": 2,
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      },
+      "reason": "disposed"
+    },
+    {
+      "seq": 85,
+      "t": 408906,
+      "kind": "viewModelDisposed",
+      "vm": {
+        "type": "WeightViewModel",
+        "id": 2
+      }
+    },
+    {
+      "seq": 86,
+      "t": 416695,
+      "kind": "viewModelDisposed",
+      "vm": {
+        "type": "FoodSearchViewModel",
+        "id": 3
+      }
+    },
+    {
+      "seq": 87,
+      "t": 416721,
+      "kind": "watchEnded",
+      "dispatchId": 1,
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      },
+      "reason": "disposed"
+    },
+    {
+      "seq": 88,
+      "t": 416787,
+      "kind": "viewModelDisposed",
+      "vm": {
+        "type": "JournalViewModel",
+        "id": 1
+      }
+    }
+  ]
+}
