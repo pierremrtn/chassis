@@ -25,6 +25,7 @@ These skills are written to be loaded by AI assistants — Claude Code, Cursor, 
 | [`chassis-organize-feature`](chassis-organize-feature/SKILL.md) | Laying out the directory and file structure for a feature, or extracting one into a shared `@chassisModule` package. |
 | [`chassis-optimistic-update`](chassis-optimistic-update/SKILL.md) | Making a toggle/favorite/reorder feel instant: result-field optimism (`optimistic:`) vs repository-level optimism for watched projections, with the rollback contract and its traps. |
 | [`chassis-paginate-list`](chassis-paginate-list/SKILL.md) | Infinite scroll / load-more: cursor in state, `RunPolicy.sequential`, accumulation, and loading-more rendered from `AsyncLoading(previous:)`. |
+| [`chassis-debug-live`](chassis-debug-live/SKILL.md) | Debugging a running app or a recorded trace through `dart run chassis_devtools:query`: mark, reproduce, follow the events, read the dispatch chain and the state diff, locate the source through the map, write the failing test first, verify the fix at runtime. |
 
 ## How to install in your agent
 

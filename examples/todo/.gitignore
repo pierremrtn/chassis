@@ -2,3 +2,5 @@
 build/
 pubspec.lock
 .idea/
+# Locally installed agent skills (dart run chassis:install_skills) and settings.
+.claude/

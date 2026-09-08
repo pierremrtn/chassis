@@ -1,6 +1,6 @@
 ---
 name: chassis-bootstrap-app
-description: Wire the composition root of a Chassis application — declare `lib/mediator.dart` with `@ChassisApp(mediatorName: 'AppMediator')` on the library directive plus the imports that make every handler reachable, run `dart run build_runner build` to generate the registration-only `AppMediator` constructor, then have `main()` construct the repositories and call `Chassis.initialize(AppMediator(...))` — wiring `LoggingMiddleware` and `CrashReportingMiddleware` — before `runApp`. Use when initializing a new Chassis project, adding a module to the app, or onboarding a new repository that the generated `AppMediator` constructor must accept.
+description: Wire the composition root of a Chassis application — declare `lib/mediator.dart` with `@ChassisApp(mediatorName: 'AppMediator')` on the library directive plus the imports that make every handler reachable, run `dart run build_runner build` to generate the registration-only `AppMediator` constructor, then have `main()` construct the repositories and call `Chassis.initialize(AppMediator(...))` — wiring `LoggingMiddleware`, `CrashReportingMiddleware`, and in debug builds the telemetry recorder streaming to the chassis viewer — before `runApp`. Use when initializing a new Chassis project, adding a module to the app, onboarding a new repository that the generated `AppMediator` constructor must accept, or enabling telemetry.
 ---
 # Bootstrapping a Chassis Application
 
@@ -9,6 +9,7 @@ description: Wire the composition root of a Chassis application — declare `lib
 - [The Dependency Tree](#the-dependency-tree)
 - [The Composition Root: `lib/mediator.dart`](#the-composition-root-libmediatordart)
 - [Installing the Mediator: `Chassis.initialize`](#installing-the-mediator-chassisinitialize)
+- [Telemetry in Debug](#telemetry-in-debug)
 - [Rules](#rules)
 - [Workflow](#workflow)
 - [Examples](#examples)
@@ -90,6 +91,46 @@ The pre-1.0 pattern — `late final AppMediator mediator;` initialized at startu
 
 The only other legitimate path from a mediator to a ViewModel is the constructor seam, in tests: every ViewModel declares `{super.mediator}`, production leaves it null, and a test passes a fake (`TodoViewModel(mediator: fakeMediator)`), which always wins over the global. Tests never call `Chassis.initialize` — the global is process-wide state that leaks across test cases.
 
+## Telemetry in Debug
+
+`Chassis.initialize` takes a `telemetry:` argument: a `TelemetryRecorder` (package `chassis_telemetry`) turns every ViewModel, dispatch, policy decision, result, watch emission, and state change into a typed trace. In debug builds a `LiveSink` (package `chassis_devtools`) streams it to the chassis viewer — `dart run chassis_devtools:viewer` — and to `dart run chassis_devtools:query`, the terminal channel a coding agent uses to debug the running app (`chassis-debug-live`). Without a `telemetry:` argument the hooks cost nothing.
+
+```dart
+import 'package:chassis_devtools/chassis_devtools.dart';
+import 'package:chassis_flutter/chassis_flutter.dart';
+import 'package:chassis_telemetry/chassis_telemetry.dart';
+import 'package:flutter/foundation.dart';
+
+void main() {
+  final telemetry = TelemetryRecorder(
+    sinks: [MemorySink(), if (kDebugMode) LiveSink.localhost()],
+    app: 'todo',
+    environment: kDebugMode ? 'debug' : 'release',
+  );
+  Chassis.initialize(
+    AppMediator(todoRepository: InMemoryTodoRepository())
+      ..addMiddleware(LoggingMiddleware()),
+    telemetry: telemetry,
+  );
+  runApp(const TodoApp());
+}
+```
+
+`chassis_telemetry` is a regular dependency (the recorder ships in the app; `MemorySink` keeps the last events for an error report); `chassis_devtools` is a dev-time dependency wired behind `kDebugMode`. Give state classes a `toJson()` so their fields show in the viewer and in `query state`; keys named like secrets (`password`, `token`, ...) are redacted before they reach any sink.
+
+The **static map** is the one legitimate `build.yaml` of a Chassis app — it opts in to the `chassis_map` builder, which writes `chassis_map.json` (the ViewModels, messages, handlers, ports, and implementations with their `file:line`) at the package root:
+
+```yaml
+# build.yaml — the only builder to configure by hand; the mediator generator applies itself.
+targets:
+  $default:
+    builders:
+      chassis_builder:chassis_map:
+        enabled: true
+```
+
+Commit `chassis_map.json` like generated code (`dart run build_runner build` regenerates it deterministically). The viewer and `query describe`/`query map` read it from the directory they are started in.
+
 ## Rules
 
 - **DO** declare the composition root in a dedicated `lib/mediator.dart`: `@ChassisApp(mediatorName: 'AppMediator')` on the library directive, the imports that make every handler reachable (a feature barrel keeps this to one line per feature), `modules: [...]` for shared packages, and `export 'mediator.chassis.dart';` so `main.dart` imports one file. *Handler discovery walks the import graph from the annotated library, within the app's own package.*
@@ -100,7 +141,8 @@ The only other legitimate path from a mediator to a ViewModel is the constructor
 - **DO** use `ViewModelProvider<TViewModel>(create: (_) => TViewModel(), child: ...)` (or `ViewModelProvider.withEventListener` for event-driven screens) at each route or screen boundary. *The provider owns the ViewModel's lifecycle, and `create` takes no wiring — ViewModels resolve the mediator themselves.*
 - **DO** depend on repository **interfaces** (`TodoRepository`, `UserRepository`) in handlers so the generated constructor parameters are interface-typed. *Interfaces let tests substitute mocks and let production swap implementations without touching the composition root structure.*
 - **CONSIDER** `WidgetsFlutterBinding.ensureInitialized()` and an async `main()` when infrastructure needs platform channels or awaited setup (opening a database, initializing Firebase) before the mediator constructs.
-- **DON'T** write a `build.yaml`. *`chassis_builder` applies automatically to any package that depends on it as a dev dependency; a stale `build.yaml` referencing pre-1.0 builders breaks the build.*
+- **DON'T** write a `build.yaml` for the mediator generator. *`chassis_builder` applies automatically to any package that depends on it as a dev dependency; a stale `build.yaml` referencing pre-1.0 builders breaks the build. The one `build.yaml` entry a Chassis app has is the opt-in `chassis_builder:chassis_map` builder (see "Telemetry in Debug").*
+- **DO** wire telemetry at the composition root — `TelemetryRecorder` with `MemorySink()` and, behind `kDebugMode`, `LiveSink.localhost()` — through `Chassis.initialize(..., telemetry: recorder)`, and enable the `chassis_map` builder. *The trace is what the viewer renders and what `chassis-debug-live` reads; without it a runtime bug is reconstructed from prints.*
 - **DON'T** store the mediator in a global variable. *`Chassis.initialize` already provides the single installation point; a global invites backward imports of `main.dart` and raw dispatch that bypasses the ViewModel pipeline.*
 - **DON'T** instantiate handlers manually and call `mediator.registerCommandHandler(...)` alongside the generated `AppMediator`. *The generated constructor already registers every reachable handler; a duplicate registration throws `DuplicateHandlerError` at startup — always, not only in debug builds.*
 - **DON'T** call `Chassis.initialize` in tests. *Pass the fake through the ViewModel constructor instead; it always wins over the global. (`Chassis.reset` exists for restoring a clean state, but a suite that needs it usually should have used the constructor seam.)*
@@ -108,13 +150,13 @@ The only other legitimate path from a mediator to a ViewModel is the constructor
 
 ## Workflow
 
-- [ ] **Step 1 — Add dependencies** to `pubspec.yaml`: `chassis: ^1.0.0` and `chassis_flutter: ^1.0.0` (which re-exports `provider`), plus `chassis_builder: ^1.0.0` and `build_runner: ^2.15.0` in `dev_dependencies`. No `build.yaml`.
+- [ ] **Step 1 — Add dependencies** to `pubspec.yaml`: `chassis: ^1.0.0`, `chassis_flutter: ^1.0.0` (which re-exports `provider`), and `chassis_telemetry` (the recorder ships in the app) in `dependencies`; `chassis_builder: ^1.0.0`, `build_runner: ^2.15.0`, and `chassis_devtools` (the live sink, wired behind `kDebugMode`) in `dev_dependencies`. The only `build.yaml` entry enables `chassis_builder:chassis_map`.
 - [ ] **Step 2 — Define repository interfaces** in `lib/<feature>/domain/<resource>_repository.dart`. Handlers depend on these interface types, so the generated constructor will require them.
 - [ ] **Step 3 — Implement the repositories** under `lib/<feature>/infrastructure/<provider>_<resource>_repository.dart`. This is where infrastructure exception mapping lives — see `chassis-handle-errors`.
 - [ ] **Step 4 — Author handlers and ViewModels** following `chassis-create-command`, `chassis-create-read-query`, `chassis-create-watch-query`, and `chassis-create-view-model`. Annotate handlers with `@chassisHandler`; give ViewModels `{super.mediator}`.
 - [ ] **Step 5 — Declare the composition root.** `lib/mediator.dart` with `@ChassisApp(mediatorName: 'AppMediator')` (plus `modules: [...]` if the app composes shared packages) on the library directive, importing the application layer, exporting `mediator.chassis.dart`.
 - [ ] **Step 6 — Generate `AppMediator`** by running `dart run build_runner build --delete-conflicting-outputs`. The output is `mediator.chassis.dart`, next to the annotated file. A reachable message without a handler fails this build — the error lists every orphan and its fixes.
-- [ ] **Step 7 — Write `main()`.** Construct each repository, pass them to `AppMediator(...)` as named arguments, cascade `..addMiddleware(LoggingMiddleware())` (plus `CrashReportingMiddleware` — see `chassis-handle-errors`), and hand the result to `Chassis.initialize(...)` before `runApp`.
+- [ ] **Step 7 — Write `main()`.** Construct each repository, pass them to `AppMediator(...)` as named arguments, cascade `..addMiddleware(LoggingMiddleware())` (plus `CrashReportingMiddleware` — see `chassis-handle-errors`), and hand the result to `Chassis.initialize(..., telemetry: recorder)` before `runApp` — the recorder built as in "Telemetry in Debug".
 - [ ] **Step 8 — Compose the root widget tree.** `runApp(MaterialApp(home: ViewModelProvider<TViewModel>(create: (_) => TViewModel(), child: ...)))`. Use `ViewModelProvider.withEventListener` when the screen handles events. See `chassis-consume-view-model` and `chassis-handle-view-model-events`.
 
 ## Examples
