@@ -152,6 +152,31 @@ Both Commands and Queries must be immutable to prevent accidental mutations duri
 
 Commands and Queries should carry all the information needed to execute the operation. Avoid holding references to repositories or services — those belong in Handlers.
 
+### DO carry scope identifiers explicitly in messages — never resolve them from an ambient context
+
+The tenant, owner or resource an operation acts on (`stableId`, `userId`, `orderId`) is a field of the message, passed down to the repository as a method parameter. Do not inject a "current tenant" / "current user" holder into Handlers or Repositories to fill it in, even when every call in the app would pass the same value. Explicit ids keep a Handler testable with plain arguments (no scope to set up first), make the tenant visible in every trace and call site, and remove a class of ordering bugs where the ambient value is read before it is set. The plumbing they cost is the point.
+
+```dart
+// ✅ Correct: the scope travels with the message and the port
+final class WatchHorsesQuery({required final String stableId})
+    extends WatchQuery<List<Horse>> {
+  @override
+  Map<String, Object?> get params => {'stableId': stableId};
+}
+
+abstract interface class HorseRepository {
+  Stream<List<Horse>> watchHorses(String stableId);
+}
+
+// ❌ Incorrect: the scope is ambient — hidden from the call site and the test
+final class WatchHorsesQuery() extends WatchQuery<List<Horse>>;
+
+class FirestoreHorseRepository(final StableScope _scope) implements HorseRepository {
+  Stream<List<Horse>> watchHorses() =>
+      _scope.watchStableId().switchMap((id) => _collection(id).snapshots().map(toHorses));
+}
+```
+
 ### DO name messages after business operations, not technical implementations
 
 A Command should describe what you want to accomplish — `UpdateUserEmail`, `ProcessPayment`, `SubmitOrder` — not how the system will accomplish it. A Query should describe the data being requested — `GetOrderSummary`, `WatchActiveTickets` — not the underlying data source.
@@ -1069,6 +1094,10 @@ final mediator = AppMediator(/* dependencies */)
 ### DO define Repository interfaces to abstract data operations
 
 A Repository interface defines what data operations are possible without specifying how they are implemented. This abstraction enables testing and allows you to swap implementations — in-memory for development, Firebase for production, or a mock for tests — without changing business logic or UI code.
+
+### DO take every scope identifier as an explicit method parameter
+
+`watchHorses(String stableId)`, `create(String userId, ...)` — the repository method receives the tenant/owner/resource ids it acts on from the Handler, which received them from the message. A repository must not be constructed over an ambient "current scope" object that fills those ids in: it would make the port untestable without that object, hide the scope from the call site, and couple the repository to the session's lifecycle. See "DO carry scope identifiers explicitly in messages".
 
 ---
 
