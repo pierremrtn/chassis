@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "The chassis telemetry viewer \u2014 live map, timeline, and event inspector for chassis apps.",
+  "description": "The chassis telemetry viewer — live map, timeline, and event inspector for chassis apps.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -18,8 +18,8 @@
     "prebuild": "node scripts/sync-sample.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.0",
-    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
     "@xyflow/react": "^12.11.3",
     "elkjs": "^0.12.0",
     "lucide-react": "^1.33.0",

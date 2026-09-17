@@ -304,7 +304,7 @@ function MapBandInner() {
         type: 'default',
         className: `mapEdge prov-${e.provenance}${lit ? ' lit' : ''}${touchesSel ? ' sel' : ''}${anyHighlight && !touchesSel && !lit ? ' dim' : ''}`,
         label: lit && inflight.label && e.kind === 'handledBy' ? inflight.label : undefined,
-        labelStyle: { fill: '#e2a640', fontFamily: 'JetBrains Mono', fontSize: 11 },
+        labelStyle: { fill: '#e2a640', fontFamily: "'Geist Mono Variable', ui-monospace, monospace", fontSize: 11 },
         labelBgStyle: { fill: '#0f1118' },
         style: edgeStyle(e, lit),
         selectable: false,
