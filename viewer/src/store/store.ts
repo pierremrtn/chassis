@@ -8,6 +8,8 @@ import { create } from 'zustand'
 
 import {
   ViewerSocket,
+  deleteRecordings,
+  deleteSession,
   downloadText,
   fetchHealth,
   fetchSessionTrace,
@@ -100,6 +102,8 @@ export interface ViewerState {
   openSample(): Promise<void>
   closeSession(): void
   loadStaticMapText(text: string): void
+  /** Delete one recording from the server, or every one but the live sessions'. */
+  deleteRecording(id: string | 'all'): Promise<void>
 
   // live
   stopRecording(): void
@@ -376,6 +380,23 @@ export const useStore = create<ViewerState>((set, get) => {
       parked = []
       set({ model: null, source: null, appConnected: false, selection: null, playhead: null, error: null })
       get().navigate({ name: 'home' })
+    },
+
+    async deleteRecording(id) {
+      try {
+        if (id === 'all') {
+          const n = await deleteRecordings()
+          get().showToast(n === 1 ? '1 recording deleted' : `${n} recordings deleted`)
+        } else {
+          const { source } = get()
+          if (source && 'id' in source && source.id === id) get().closeSession()
+          await deleteSession(id)
+          get().showToast('Recording deleted')
+        }
+      } catch (e) {
+        set({ sessionsError: e instanceof Error ? e.message : String(e) })
+      }
+      await get().refreshSessions()
     },
 
     loadStaticMapText(text) {

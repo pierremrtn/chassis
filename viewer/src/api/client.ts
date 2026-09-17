@@ -28,6 +28,10 @@ export interface Health {
   protocol: number
   liveSessions: number
   recordings?: string | null
+  /** Live sessions are written to `recordings`. */
+  persist?: boolean
+  /** What the server keeps: the newest `maxRecordings`, under `maxBytes`, for `days`. 0: no bound. */
+  retention?: { days: number; maxRecordings: number; maxBytes: number }
 }
 
 export async function fetchHealth(): Promise<Health | null> {
@@ -44,6 +48,19 @@ export async function fetchSessions(): Promise<SessionSummary[]> {
   const res = await fetch('/api/sessions', { cache: 'no-store' })
   if (!res.ok) throw new Error(`GET /api/sessions → ${res.status}`)
   return (await res.json()) as SessionSummary[]
+}
+
+/** Deletes one recording (an ended session or a file) with its marks. */
+export async function deleteSession(id: string): Promise<void> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(`DELETE /api/sessions/${id} → ${res.status}`)
+}
+
+/** Deletes every recording but the live sessions'. Returns how many. */
+export async function deleteRecordings(): Promise<number> {
+  const res = await fetch('/api/sessions', { method: 'DELETE' })
+  if (!res.ok) throw new Error(`DELETE /api/sessions → ${res.status}`)
+  return ((await res.json()) as { deleted: number }).deleted
 }
 
 export async function fetchSessionTrace(id: string): Promise<ParsedTrace> {

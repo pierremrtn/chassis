@@ -174,3 +174,55 @@
   height: 26px;
   color: var(--fg-4);
 }
+
+/* The recordings: what the server keeps, and the way to drop them. */
+.home__sessionsTitle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.home__clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-small);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.home__clear svg {
+  width: 12px;
+  height: 12px;
+}
+.home__policy {
+  margin: -6px 0 12px;
+  max-width: 640px;
+}
+.sessions__actions {
+  width: 32px;
+  padding: 0 8px !important;
+  text-align: right;
+}
+.sessions__actions .iconBtn {
+  opacity: 0;
+}
+.table tr:hover .sessions__actions .iconBtn {
+  opacity: 1;
+}
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius);
+  color: var(--fg-3);
+}
+.iconBtn:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.iconBtn svg {
+  width: 13px;
+  height: 13px;
+}

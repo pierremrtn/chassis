@@ -1,4 +1,4 @@
-import { AlertTriangle, Clock, Upload } from 'lucide-react'
+import { AlertTriangle, Clock, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 import type { SessionSummary } from '../api/client'
@@ -20,6 +20,7 @@ export function Home() {
   const model = useStore((s) => s.model)
   const source = useStore((s) => s.source)
   const navigate = useStore((s) => s.navigate)
+  const deleteRecording = useStore((s) => s.deleteRecording)
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -30,6 +31,17 @@ export function Home() {
   const latestLive = live[0]
   const appSocket = `ws://${location.hostname}:${location.port === '5173' ? '9137' : location.port || '80'}/ws/app`
   const offline = serverStatus !== 'open'
+  const recordings = sessions.filter((s) => !(s.source === 'live' && s.live))
+  const policy = health?.retention
+  const kept = policy
+    ? [
+        policy.maxRecordings > 0 ? `the newest ${policy.maxRecordings}` : null,
+        policy.maxBytes > 0 ? `up to ${Math.round(policy.maxBytes / 1048576)} MB` : null,
+        `${policy.days} days`,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : null
 
   return (
     <div className="home">
@@ -121,22 +133,33 @@ export function Home() {
         </section>
 
         <section className="home__right">
-          <h2 className="sectionTitle">
-            Recent sessions{' '}
-            <span className="muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>
-              {health?.recordings ? `stored in ${health.recordings}` : ''}
-            </span>
+          <h2 className="sectionTitle home__sessionsTitle">
+            Recent sessions
+            {recordings.length > 0 && (
+              <button
+                className="link home__clear"
+                onClick={() => void deleteRecording('all')}
+                title="Delete every recording — the live sessions stay"
+              >
+                <Trash2 /> Clear recordings
+              </button>
+            )}
           </h2>
+          {/* What the server keeps and why: the flight recorder behind the viewer's Record. */}
+          {health?.recordings && (
+            <p className="muted home__policy">
+              {health.persist === false
+                ? `Recording to disk is off (--no-persist); earlier recordings are listed from ${health.recordings}.`
+                : `Every live session is written to ${health.recordings} as it happens, so the trace of a bug you did not plan to record is still there${kept ? ` — ${kept} are kept` : ''}. Record in the viewer cuts a trace to save and share.`}
+            </p>
+          )}
           {sessionsError && <div className="banner error small">{sessionsError}</div>}
           {loading && <div className="muted">{loading}</div>}
           {sessions.length === 0 ? (
             <div className="card empty home__empty">
               <Clock />
               <h3>No sessions yet</h3>
-              <p>
-                Run your app with telemetry enabled and it will appear here the moment it starts dispatching.
-                Recordings are kept for 30 days.
-              </p>
+              <p>Run your app with telemetry enabled and it will appear here the moment it starts dispatching.</p>
             </div>
           ) : (
             <table className="table sessions">
@@ -147,11 +170,17 @@ export function Home() {
                   <th>Duration</th>
                   <th>Events</th>
                   <th>Recorded</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
                 {sessions.map((s) => (
-                  <SessionRow key={s.id} session={s} onOpen={() => void openSession(s.id)} />
+                  <SessionRow
+                    key={s.id}
+                    session={s}
+                    onOpen={() => void openSession(s.id)}
+                    onDelete={() => void deleteRecording(s.id)}
+                  />
                 ))}
               </tbody>
             </table>
@@ -162,7 +191,15 @@ export function Home() {
   )
 }
 
-function SessionRow({ session, onOpen }: { session: SessionSummary; onOpen: () => void }) {
+function SessionRow({
+  session,
+  onOpen,
+  onDelete,
+}: {
+  session: SessionSummary
+  onOpen: () => void
+  onDelete: () => void
+}) {
   const isLive = session.source === 'live' && session.live
   return (
     <tr onClick={onOpen} className="clickable">
@@ -177,6 +214,20 @@ function SessionRow({ session, onOpen }: { session: SessionSummary; onOpen: () =
       <td className="mono">{formatClock(session.durationUs).slice(0, 8)}</td>
       <td className="mono">{formatCount(session.eventCount)}</td>
       <td>{isLive ? 'now — in memory' : formatRecordedAt(session.startedAt)}</td>
+      <td className="sessions__actions">
+        {!isLive && (
+          <button
+            className="iconBtn"
+            title="Delete this recording"
+            onClick={(e) => {
+              e.stopPropagation()
+              onDelete()
+            }}
+          >
+            <Trash2 />
+          </button>
+        )}
+      </td>
     </tr>
   )
 }
