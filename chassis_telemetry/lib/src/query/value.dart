@@ -148,15 +148,23 @@ String summarize(Object? value, {int max = maxInlineSummary}) {
   return n == 0 ? type : '$type · $n ${n == 1 ? 'field' : 'fields'}';
 }
 
+/// The message of an error value: the first line of its `toString()`
+/// (`$repr`) — a `FlutterError` carries its whole diagnostic there — or
+/// `''` when it has none.
+String errorMessage(Object? error) {
+  final repr = asObject(error)?[r'$repr'];
+  if (repr is! String) return '';
+  final newline = repr.indexOf('\n');
+  return (newline == -1 ? repr : repr.substring(0, newline)).trim();
+}
+
 /// A one-line description of an error value:
 /// `StateError · Bad state: journal entry 8f21-b0 was already removed`.
 String describeError(Object? error) {
   final object = asObject(error);
   if (object != null) {
-    final repr = object[r'$repr'];
-    return repr is String && repr.isNotEmpty
-        ? '${typeOf(object)} · $repr'
-        : typeOf(object);
+    final message = errorMessage(object);
+    return message.isEmpty ? typeOf(object) : '${typeOf(object)} · $message';
   }
   return summarize(error);
 }

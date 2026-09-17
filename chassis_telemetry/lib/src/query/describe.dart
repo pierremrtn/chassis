@@ -191,6 +191,19 @@ EventDescription describeEvent(SessionModel model, TraceEvent event) {
         subject: data['name'] as String? ?? '',
         detail: keys.take(3).join(', '),
       );
+    case TraceEventKind.uncaughtError:
+      final error = data['error'];
+      final message = errorMessage(error);
+      final context = data['context'];
+      return build(
+        kindClass: 'k-error',
+        subject: typeOf(error),
+        detail: [
+          if (message.isNotEmpty) message,
+          if (context is String && context.isNotEmpty) context,
+        ].join(' · '),
+        isError: true,
+      );
   }
 }
 
@@ -253,7 +266,8 @@ ChainLabel chainLabel(SessionModel model, TraceEvent event) {
     case TraceEventKind.viewModelCreated ||
         TraceEventKind.stateChanged ||
         TraceEventKind.eventSent ||
-        TraceEventKind.custom:
+        TraceEventKind.custom ||
+        TraceEventKind.uncaughtError:
       return ChainLabel(title: event.kind.name, detail: d.detail);
   }
 }
@@ -288,6 +302,21 @@ ChainLabel chainLabel(SessionModel model, TraceEvent event) {
       return (
         label: '${data['name']}',
         value: {r'$type': 'data', ...?asObject(data['data'])},
+      );
+    case TraceEventKind.uncaughtError:
+      final coalesced = data['coalesced'];
+      return (
+        label: typeOf(data['error']),
+        value: {
+          r'$type': 'uncaughtError',
+          'source': data['source'],
+          'fatal': data['fatal'],
+          if (data['library'] != null) 'library': data['library'],
+          if (data['context'] != null) 'context': data['context'],
+          if (coalesced is num && coalesced > 0) 'coalesced': coalesced,
+          'error': data['error'],
+          'stackTrace': data['stackTrace'],
+        },
       );
     case TraceEventKind.viewModelDisposed ||
         TraceEventKind.policyOutcome ||

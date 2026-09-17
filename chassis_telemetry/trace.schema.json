@@ -160,13 +160,19 @@
     "PolicyDecision": { "title": "PolicyDecision", "type": "string", "enum": ["immediate", "debounced", "dropped", "queued"] },
     "RunInvalidation": { "title": "RunInvalidation", "type": "string", "enum": ["none", "superseded", "disposed"] },
     "WatchEndReason": { "title": "WatchEndReason", "type": "string", "enum": ["done", "cancelled", "replaced", "disposed", "failedToStart"] },
+    "UncaughtErrorSource": {
+      "title": "UncaughtErrorSource",
+      "description": "Where an uncaught error came from: `framework` — reported through FlutterError.onError (a build, layout, paint, or gesture callback threw); `isolate` — left unhandled in the root isolate (PlatformDispatcher.onError); `manual` — handed over by the app (Telemetry.error).",
+      "type": "string",
+      "enum": ["framework", "isolate", "manual"]
+    },
     "TraceEventKind": {
       "title": "TraceEventKind",
       "type": "string",
       "enum": [
         "viewModelCreated", "viewModelDisposed", "stateChanged", "eventSent",
         "dispatchRequested", "policyOutcome", "dispatchSent", "resultReceived",
-        "watchStarted", "watchEmission", "watchEnded", "custom"
+        "watchStarted", "watchEmission", "watchEnded", "custom", "uncaughtError"
       ]
     },
     "Envelope": {
@@ -197,7 +203,8 @@
         { "$ref": "#/$defs/WatchStartedEvent" },
         { "$ref": "#/$defs/WatchEmissionEvent" },
         { "$ref": "#/$defs/WatchEndedEvent" },
-        { "$ref": "#/$defs/CustomEvent" }
+        { "$ref": "#/$defs/CustomEvent" },
+        { "$ref": "#/$defs/UncaughtErrorEvent" }
       ]
     },
     "ViewModelCreatedEvent": {
@@ -361,6 +368,23 @@
         "kind": { "const": "custom" },
         "name": { "type": "string" },
         "data": { "$ref": "#/$defs/Fields" }
+      }
+    },
+    "UncaughtErrorEvent": {
+      "title": "UncaughtErrorEvent",
+      "description": "An error nobody caught, outside any flow (no `vm`, no `dispatchId`): recorded by default (`TelemetryRecorder(captureUncaughtErrors: false)` opts out) or handed over by the app (`Telemetry.error`). `fatal` follows Dart's distinction (an Error is a bug, an Exception an expected failure). `library` and `context` are the framework's words for where it caught the error. `coalesced` counts the identical errors (same source, type, message, context) dropped since the previous recorded one because they came within the recorder's repeat window.",
+      "type": "object",
+      "required": ["seq", "t", "kind", "source", "error", "stackTrace", "fatal", "coalesced"],
+      "properties": {
+        "seq": { "type": "integer" }, "t": { "type": "integer" },
+        "kind": { "const": "uncaughtError" },
+        "source": { "$ref": "#/$defs/UncaughtErrorSource" },
+        "error": { "$ref": "#/$defs/Value" },
+        "stackTrace": { "type": ["string", "null"] },
+        "fatal": { "type": "boolean" },
+        "library": { "type": "string", "description": "The framework library that reported it, e.g. `widgets library`." },
+        "context": { "type": "string", "description": "What the framework was doing, e.g. `building TodoList`." },
+        "coalesced": { "type": "integer", "minimum": 0 }
       }
     }
   }

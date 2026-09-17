@@ -72,7 +72,15 @@ void main() {
   });
 
   test('collects errors and reconstructs previous states', () {
-    expect(model.errors.map((e) => e.seq), [70, 82]);
+    // Two failed results, then the two uncaught errors — no ViewModel, no
+    // flow.
+    expect(model.errors.map((e) => e.seq), [70, 82, 89, 90]);
+    for (final uncaught in model.errors.sublist(2)) {
+      expect(uncaught.kind, TraceEventKind.uncaughtError);
+      expect(uncaught.vm, isNull);
+      expect(uncaught.dispatchId, isNull);
+      expect(model.flowOf(uncaught), isNull);
+    }
     final change = model.events.firstWhere(
       (e) => e.kind == TraceEventKind.stateChanged,
     );
@@ -92,7 +100,8 @@ void main() {
   test('eventAt finds events by seq', () {
     expect(model.eventAt(1)!.kind, TraceEventKind.custom);
     expect(model.eventAt(88)!.kind, TraceEventKind.viewModelDisposed);
-    expect(model.eventAt(89), isNull);
+    expect(model.eventAt(90)!.kind, TraceEventKind.uncaughtError);
+    expect(model.eventAt(91), isNull);
     expect(model.eventAt(0), isNull);
   });
 

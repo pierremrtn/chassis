@@ -8,7 +8,8 @@ const String traceFormatName = 'chassis-trace';
 const int traceFormatVersion = 1;
 
 /// The kinds of event a trace carries — the exact vocabulary of
-/// `ChassisTelemetry`, plus [custom] for `Telemetry.log`.
+/// `ChassisTelemetry`, plus [custom] for `Telemetry.log` and
+/// [uncaughtError] for the errors nobody caught, outside any flow.
 enum TraceEventKind {
   viewModelCreated,
   viewModelDisposed,
@@ -21,7 +22,8 @@ enum TraceEventKind {
   watchStarted,
   watchEmission,
   watchEnded,
-  custom;
+  custom,
+  uncaughtError;
 
   static TraceEventKind parse(String name) => values.firstWhere(
     (kind) => kind.name == name,

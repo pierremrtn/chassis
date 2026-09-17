@@ -108,7 +108,7 @@ Session query routes — JSON by default, compact text with `Accept: text/plain`
 | `GET /api/sessions/:id/events?afterSeq=&kind=a,b&vm=Type[#id]&dispatchId=&from=&to=&limit=` | events after the cursor, filtered; `hasMore` + `nextAfterSeq` to continue. `&follow=1&idle=<ms>&timeout=<ms>` long-polls a live session: the response comes once `idle` ms passed without a new event (after at least one past the cursor), at `timeout`, or when the app disconnects |
 | `GET /api/sessions/:id/dispatches/:dispatchId` | the causal chain of one flow: steps with the time between them, params, result or last emission, the state changes and events it caused |
 | `GET /api/sessions/:id/state?vm=Type[#id]&seq=\|t=&diff=1` | the ViewModel's state at that instant (default: now), with the previous snapshot and the diff |
-| `GET /api/sessions/:id/errors?afterSeq=` | every `AsyncError` result or emission, each with its chain |
+| `GET /api/sessions/:id/errors?afterSeq=` | every `AsyncError` result or emission, each with its chain, and every `uncaughtError` with its source |
 | `POST /api/sessions/:id/marks` `{"label"}` · `GET …/marks` | places / lists marks — cursors `{seq, t, label, at}` stored next to the recording (`<trace>.marks.json`), never in the trace |
 
 This package is part of the Chassis framework — start with the **[chassis package](https://pub.dev/packages/chassis)** or the **[documentation](https://pierremrtn.github.io/chassis/)**.

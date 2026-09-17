@@ -92,8 +92,9 @@ void main() {
     test('overview, as JSON and as text', () async {
       final app = await feedFixture();
       final json = await getJson(api('overview')) as Map;
-      expect(json['eventCount'], 88);
-      expect(json['errorCount'], 2);
+      expect(json['eventCount'], 90);
+      expect(json['errorCount'], 4);
+      expect(json['uncaughtErrorCount'], 2);
       expect((json['viewModels'] as List), hasLength(3));
       final (status, text, mime) = await get(
         api('overview'),
@@ -111,9 +112,9 @@ void main() {
     test('events: filters, cursor, limit', () async {
       final app = await feedFixture();
       final all = await getJson(api('events')) as Map;
-      expect((all['events'] as List), hasLength(88));
+      expect((all['events'] as List), hasLength(90));
       expect(all['hasMore'], isFalse);
-      expect(all['nextAfterSeq'], 88);
+      expect(all['nextAfterSeq'], 90);
       expect(all['live'], isTrue);
       expect(all['sessionId'], 'sample');
 
@@ -234,17 +235,24 @@ void main() {
       final json = await getJson(api('errors')) as Map;
       expect(
         [for (final e in json['errors'] as List) (e as Map)['seq']],
-        [70, 82],
+        [70, 82, 89, 90],
       );
-      expect(json['nextAfterSeq'], 88);
+      expect(json['nextAfterSeq'], 90);
+      expect((json['errors'] as List)[2], containsPair('source', 'framework'));
       final after = await getJson(api('errors', {'afterSeq': '70'})) as Map;
-      expect((after['errors'] as List), hasLength(1));
+      expect((after['errors'] as List), hasLength(3));
       final (status, text, _) = await get(
         api('errors', {'afterSeq': '82'}),
         accept: 'text/plain',
       );
       expect(status, 200);
-      expect(text.trim(), '(no errors)');
+      expect(text, startsWith('#89     +00:00.417   uncaughtError'));
+      expect(text, contains('\n  framework · fatal · widgets library'));
+      final (_, none, _) = await get(
+        api('errors', {'afterSeq': '90'}),
+        accept: 'text/plain',
+      );
+      expect(none.trim(), '(no errors)');
       await app.close();
     });
 
@@ -364,7 +372,7 @@ void main() {
       ) as Map;
       expect(
         [for (final e in json['events'] as List) (e as Map)['seq']],
-        [87, 88],
+        [87, 88, 89, 90],
       );
       expect(sw.elapsedMilliseconds, lessThan(1000));
     });
@@ -499,14 +507,14 @@ void main() {
           .resolve('/api/sessions/$id/$path')
           .replace(queryParameters: query);
       final overview = await getJson(file('overview')) as Map;
-      expect(overview['eventCount'], 88);
+      expect(overview['eventCount'], 90);
       final chain = await getJson(file('dispatches/13')) as Map;
       expect((chain['flow'] as Map)['error'], isTrue);
       final state =
           await getJson(file('state', {'vm': 'FoodSearchViewModel'})) as Map;
       expect((state['state'] as Map)['seq'], 49);
       final errors = await getJson(file('errors')) as Map;
-      expect((errors['errors'] as List), hasLength(2));
+      expect((errors['errors'] as List), hasLength(4));
       final events = await getJson(file('events', {'kind': 'custom'})) as Map;
       expect((events['events'] as List), hasLength(2));
       expect(events['live'], isFalse);

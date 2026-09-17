@@ -128,7 +128,7 @@ Map (1)
         'continue with --after-seq 2',
       );
       expect(
-        renderEvents(model, eventsWhere(model, afterSeq: 88)),
+        renderEvents(model, eventsWhere(model, afterSeq: 90)),
         '(no events)',
       );
     });
@@ -144,8 +144,8 @@ Map (1)
       );
       expect(
         lines[1],
-        'started 2026-08-23T10:29:23.006844Z · duration 417 ms · '
-        '88 events · last seq 88',
+        'started 2026-08-23T10:29:23.006844Z · duration 418 ms · '
+        '90 events · last seq 90',
       );
       expect(
         lines[2],
@@ -173,7 +173,7 @@ Map (1)
         lines[18],
         'Policy outcomes: immediate 5 · dropped 1 · debounced 5 · queued 2',
       );
-      expect(lines[19], 'Errors: 2 · Custom events: 2');
+      expect(lines[19], 'Errors: 4 (2 uncaught) · Custom events: 2');
     });
   });
 
@@ -322,6 +322,32 @@ diff vs #9
         startsWith('  #0      InMemoryJournalRepository.summary'),
       );
       expect(renderErrors(model, const []), '(no errors)');
+    });
+
+    test('an uncaught error: event line, description, source, stack', () {
+      final lines = renderErrors(model, errorsOf(model)).split('\n');
+      final build = lines.indexWhere((l) => l.startsWith('#89 '));
+      expect(
+        lines[build],
+        '#89     +00:00.417   uncaughtError      '
+        'FlutterError · A JournalViewModel was used afte…',
+      );
+      expect(
+        lines[build + 1],
+        '  FlutterError · A JournalViewModel was used after being disposed.',
+      );
+      expect(
+        lines[build + 2],
+        '  framework · fatal · widgets library · building JournalScreen(dirty)',
+      );
+      expect(lines[build + 3], startsWith('  #0      recordScenario'));
+      final sync = lines.indexWhere((l) => l.startsWith('#90 '));
+      expect(
+        lines[sync],
+        '#90     +00:00.417   uncaughtError      '
+        'SyncFailure · SyncException: journal sync faile…',
+      );
+      expect(lines[sync + 2], '  isolate · non-fatal');
     });
   });
 }

@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' show ErrorCallback, PlatformDispatcher;
 
 import 'package:chassis_flutter/chassis_flutter.dart';
 import 'package:chassis_telemetry/src/encoding/value_encoder.dart';
@@ -33,6 +34,14 @@ const String chassisTelemetryVersion = '0.1.0';
 /// the app: a throwing sink is reported through [FlutterError.reportError]
 /// and the recording continues.
 ///
+/// The errors nobody caught — a widget's `build` that threw, an unawaited
+/// future that failed — are recorded as `uncaughtError` events next to the
+/// flows they interrupted: the recorder chains onto `FlutterError.onError`
+/// and `PlatformDispatcher.onError`, and the handlers found there keep
+/// running afterwards (the red screen, the console, a crash reporter), so
+/// recording never swallows an error. `captureUncaughtErrors: false` leaves
+/// both handlers alone.
+///
 /// The recorder never retains the objects it observes: values are encoded
 /// on the spot, bounded and redacted by the [encoder].
 final class TelemetryRecorder extends ChassisTelemetry {
@@ -46,6 +55,8 @@ final class TelemetryRecorder extends ChassisTelemetry {
     String? platform,
     bool? debug,
     Map<String, String> labels = const {},
+    bool captureUncaughtErrors = true,
+    this.errorRepeatWindow = const Duration(seconds: 1),
   }) : _sinks = List.unmodifiable(sinks),
        _header = TraceHeader(
          id: sessionId ?? _newSessionId(),
@@ -59,10 +70,27 @@ final class TelemetryRecorder extends ChassisTelemetry {
          labels: labels,
        ) {
     Telemetry._active = this;
+    if (captureUncaughtErrors) _capture = _UncaughtErrorCapture(this);
   }
 
   /// Encodes every payload value (states, events, params, results).
   final ValueEncoder encoder;
+
+  /// Identical uncaught errors (same source, type, message, and context)
+  /// closer than this are counted, not recorded — a widget that throws on
+  /// every rebuild reports at frame rate. The next recorded occurrence
+  /// carries the count in its `coalesced` field.
+  final Duration errorRepeatWindow;
+
+  /// Signatures of the uncaught errors seen recently, bounded.
+  static const int _maxErrorSignatures = 64;
+  final Map<String, _ErrorRepeat> _errorRepeats = {};
+
+  /// Set while the recorder records an error or reports one of its own
+  /// (a throwing sink): what it reports through [FlutterError.reportError]
+  /// comes back through its own capture, and must not be recorded again.
+  bool _muted = false;
+  _UncaughtErrorCapture? _capture;
 
   final List<TelemetrySink> _sinks;
   final TraceHeader _header;
@@ -104,10 +132,72 @@ final class TelemetryRecorder extends ChassisTelemetry {
     );
   }
 
-  /// Closes every sink. Events observed afterwards are dropped.
+  /// Records an error nobody caught — outside any flow, so with neither a
+  /// `dispatchId` nor a ViewModel; its `t` places it among the flows it
+  /// interrupted. The capture installed by default routes the framework's
+  /// and the isolate's reports here; call it directly (or
+  /// [Telemetry.error]) for the errors the app catches itself — a
+  /// `runZonedGuarded` handler, a stream's `onError`.
+  ///
+  /// [fatal] defaults to Dart's own distinction, the one
+  /// `CrashReportingMiddleware` applies: an [Error] is a bug, anything else
+  /// an expected runtime failure. [library] and [context] are the
+  /// framework's words for where it caught the error (`widgets library`,
+  /// `building TodoList`).
+  ///
+  /// Identical errors closer than [errorRepeatWindow] are coalesced: the
+  /// next recorded one carries how many were dropped since the previous.
+  void recordError(
+    Object error,
+    StackTrace? stackTrace, {
+    UncaughtErrorSource source = UncaughtErrorSource.manual,
+    String? library,
+    String? context,
+    bool? fatal,
+  }) {
+    // The recorder's own reports (a throwing sink) come back here through
+    // the capture and are not recorded: they reach the previous handler
+    // like every error does, and stop there.
+    if (_muted || _closed) return;
+    _muted = true;
+    try {
+      final signature = '${source.name} ${error.runtimeType} $context $error';
+      final now = _clock.elapsedMicroseconds;
+      final repeat = _errorRepeats[signature];
+      if (repeat != null &&
+          now - repeat.lastT < errorRepeatWindow.inMicroseconds) {
+        repeat.lastT = now;
+        repeat.coalesced++;
+        return;
+      }
+      if (_errorRepeats.length >= _maxErrorSignatures) _errorRepeats.clear();
+      _errorRepeats[signature] = _ErrorRepeat(now);
+      _emit(
+        TraceEventKind.uncaughtError,
+        data: {
+          'source': source.name,
+          'error': encoder.encode(error),
+          'stackTrace': encoder.encodeStackTrace(stackTrace),
+          'fatal': fatal ?? error is Error,
+          if (library != null) 'library': library,
+          if (context != null) 'context': context,
+          'coalesced': repeat?.coalesced ?? 0,
+        },
+      );
+    } catch (e, s) {
+      _report(e, s, 'while recording an uncaught error');
+    } finally {
+      _muted = false;
+    }
+  }
+
+  /// Closes every sink and hands the error handlers back. Events observed
+  /// afterwards are dropped.
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _capture?.uninstall();
+    _capture = null;
     if (identical(Telemetry._active, this)) Telemetry._active = null;
     await Future.wait([
       for (final sink in _sinks)
@@ -389,15 +479,23 @@ final class TelemetryRecorder extends ChassisTelemetry {
     }
   }
 
-  static void _report(Object error, StackTrace stack, String context) {
-    FlutterError.reportError(
-      FlutterErrorDetails(
-        exception: error,
-        stack: stack,
-        library: 'chassis_telemetry',
-        context: ErrorDescription(context),
-      ),
-    );
+  /// Reports one of the recorder's own failures, muted so that the capture
+  /// hands it on without recording it.
+  void _report(Object error, StackTrace stack, String context) {
+    final wasMuted = _muted;
+    _muted = true;
+    try {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'chassis_telemetry',
+          context: ErrorDescription(context),
+        ),
+      );
+    } finally {
+      _muted = wasMuted;
+    }
   }
 
   static final Random _random = Random();
@@ -409,16 +507,87 @@ final class TelemetryRecorder extends ChassisTelemetry {
   }
 }
 
-/// Ambient access to the active [TelemetryRecorder] for custom events.
+/// Where an `uncaughtError` event came from.
+enum UncaughtErrorSource {
+  /// Reported by the Flutter framework through `FlutterError.onError`: a
+  /// build, layout, paint, or gesture callback threw.
+  framework,
+
+  /// Left unhandled in the root isolate (`PlatformDispatcher.onError`): an
+  /// unawaited future failed, a callback outside the framework threw.
+  isolate,
+
+  /// Handed over by the app — [Telemetry.error] or
+  /// [TelemetryRecorder.recordError].
+  manual,
+}
+
+/// The repeat state of one uncaught-error signature.
+class _ErrorRepeat(int lastT) {
+  int lastT = lastT;
+  int coalesced = 0;
+}
+
+/// Chains a recorder onto `FlutterError.onError` and
+/// `PlatformDispatcher.onError`. The handlers found there keep running after
+/// the recording — the red screen, the console, a crash reporter — so the
+/// capture never swallows an error; [uninstall] hands them back.
+final class _UncaughtErrorCapture {
+  _UncaughtErrorCapture(this._recorder)
+    : _previousFlutter = FlutterError.onError,
+      _previousPlatform = PlatformDispatcher.instance.onError {
+    FlutterError.onError = _onFlutterError;
+    PlatformDispatcher.instance.onError = _onPlatformError;
+  }
+
+  final TelemetryRecorder _recorder;
+  final FlutterExceptionHandler? _previousFlutter;
+  final ErrorCallback? _previousPlatform;
+
+  void _onFlutterError(FlutterErrorDetails details) {
+    // Silent errors are the framework's own housekeeping (an image that
+    // failed to load, already reported to its listeners).
+    if (!details.silent) {
+      _recorder.recordError(
+        details.exception,
+        details.stack,
+        source: UncaughtErrorSource.framework,
+        library: details.library,
+        context: details.context?.toDescription(),
+      );
+    }
+    _previousFlutter?.call(details);
+  }
+
+  bool _onPlatformError(Object error, StackTrace stack) {
+    _recorder.recordError(error, stack, source: UncaughtErrorSource.isolate);
+    return _previousPlatform?.call(error, stack) ?? false;
+  }
+
+  /// Restores the previous handlers — unless something else took over
+  /// since, in which case that chain stays as it is.
+  void uninstall() {
+    if (FlutterError.onError == _onFlutterError) {
+      FlutterError.onError = _previousFlutter;
+    }
+    if (PlatformDispatcher.instance.onError == _onPlatformError) {
+      PlatformDispatcher.instance.onError = _previousPlatform;
+    }
+  }
+}
+
+/// Ambient access to the active [TelemetryRecorder] for custom events and
+/// errors.
 ///
 /// The most recently constructed recorder is the active one (cleared by its
-/// [TelemetryRecorder.close]); when none is active, [log] is a no-op. This
-/// is what infrastructure code uses — an HTTP interceptor marking the
-/// session expired, a connectivity listener — since it has no reference to
-/// the recorder:
+/// [TelemetryRecorder.close]); when none is active, [log] and [error] are
+/// no-ops. This is what infrastructure code uses — an HTTP interceptor
+/// marking the session expired, a connectivity listener, the `onError` of a
+/// `runZonedGuarded` — since it has no reference to the recorder:
 ///
 /// ```dart
 /// Telemetry.log('session.expired', data: {'status': 401});
+/// runZonedGuarded(() => runApp(const MyApp()), Telemetry.error);
 /// ```
 abstract final class Telemetry {
   static TelemetryRecorder? _active;
@@ -429,5 +598,12 @@ abstract final class Telemetry {
   /// Records a custom event on the active recorder (no-op without one).
   static void log(String name, {Map<String, Object?> data = const {}}) {
     _active?.log(name, data: data);
+  }
+
+  /// Records an error the app caught itself on the active recorder (no-op
+  /// without one) — see [TelemetryRecorder.recordError]. The signature
+  /// fits `runZonedGuarded`'s `onError`.
+  static void error(Object error, StackTrace? stackTrace, {String? context}) {
+    _active?.recordError(error, stackTrace, context: context);
   }
 }

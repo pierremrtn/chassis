@@ -88,12 +88,12 @@ void main() {
         'json',
         ...file(['overview']),
       ]);
-      expect((json.json as Map)['eventCount'], 88);
+      expect((json.json as Map)['eventCount'], 90);
     });
 
     test('events: filters, default cap, cursor trailer', () async {
       final all = await query(file(['events']));
-      expect(all.lines, hasLength(88));
+      expect(all.lines, hasLength(90));
       final capped = await query(file(['events', '--limit', '2']));
       expect(capped.lines, hasLength(3));
       expect(capped.lines.last, '… more events — continue with --after-seq 2');
@@ -174,7 +174,7 @@ void main() {
         file(['export', '--out', out, '--after-seq', '80']),
       );
       expect(run.code, 0);
-      expect(run.out.trim(), 'wrote $out (8 events)');
+      expect(run.out.trim(), 'wrote $out (10 events)');
       final written = TraceCodec.decode(File(out).readAsStringSync());
       expect(written.header.id, 'sample');
       expect(written.events.map((e) => e.seq).first, 81);
@@ -341,7 +341,7 @@ void main() {
       expect(list.code, 0);
       expect(list.lines.first, startsWith('* sample'));
       expect(list.lines.first, contains('live'));
-      expect(list.lines.first, contains('88 events'));
+      expect(list.lines.first, contains('90 events'));
       expect(list.lines.last, '* = default session');
       final json = await query(on(['--format', 'json', 'sessions']));
       expect(((json.json as List).single as Map)['id'], 'sample');
@@ -382,7 +382,8 @@ void main() {
         expect(overview.code, 0);
         expect(overview.lines.first, startsWith('session sample · evolveme'));
         final json = await query(on(['--format', 'json', 'overview']));
-        expect((json.json as Map)['errorCount'], 2);
+        expect((json.json as Map)['errorCount'], 4);
+        expect((json.json as Map)['uncaughtErrorCount'], 2);
 
         final events = await query(
           on(['events', '--limit', '3', '--after-seq', '10']),
@@ -420,7 +421,7 @@ void main() {
         final errors = await query(on(['errors', '--after-seq', '70']));
         expect(errors.lines.first, startsWith('#82 '));
         final errorsJson = await query(on(['--format', 'json', 'errors']));
-        expect(((errorsJson.json as Map)['errors'] as List), hasLength(2));
+        expect(((errorsJson.json as Map)['errors'] as List), hasLength(4));
         await app.close();
       },
     );
@@ -498,12 +499,12 @@ void main() {
       try {
         final run = await query(on(['export', '--after-seq', '85']));
         expect(run.code, 0);
-        expect(run.out.trim(), 'wrote sample.chassis-trace.json (3 events)');
+        expect(run.out.trim(), 'wrote sample.chassis-trace.json (5 events)');
         final written = TraceCodec.decode(
           File(p.join(tmpCwd.path, 'sample.chassis-trace.json'))
               .readAsStringSync(),
         );
-        expect(written.events.map((e) => e.seq), [86, 87, 88]);
+        expect(written.events.map((e) => e.seq), [86, 87, 88, 89, 90]);
       } finally {
         Directory.current = cwd;
         tmpCwd.deleteSync(recursive: true);
@@ -526,7 +527,7 @@ void main() {
         on(['--session', 'file:old.chassis-trace.json', 'mark', 'later']),
       );
       expect(mark.code, 0);
-      expect(mark.out, startsWith('mark #88 '));
+      expect(mark.out, startsWith('mark #90 '));
     });
 
     test('end to end: dart run chassis_devtools:query', () async {

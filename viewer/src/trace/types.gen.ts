@@ -19,6 +19,7 @@ export type TraceEvent =
   | WatchEmissionEvent
   | WatchEndedEvent
   | CustomEvent
+  | UncaughtErrorEvent
 /**
  * Any Dart value, encoded best-effort by ValueEncoder (TRACE_FORMAT.md § Values).
  */
@@ -31,6 +32,10 @@ export type PolicyDecision = 'immediate' | 'debounced' | 'dropped' | 'queued'
 export type AsyncValue = AsyncDataValue | AsyncLoadingValue | AsyncErrorValue
 export type RunInvalidation = 'none' | 'superseded' | 'disposed'
 export type WatchEndReason = 'done' | 'cancelled' | 'replaced' | 'disposed' | 'failedToStart'
+/**
+ * Where an uncaught error came from: `framework` — reported through FlutterError.onError (a build, layout, paint, or gesture callback threw); `isolate` — left unhandled in the root isolate (PlatformDispatcher.onError); `manual` — handed over by the app (Telemetry.error).
+ */
+export type UncaughtErrorSource = 'framework' | 'isolate' | 'manual'
 
 /**
  * A chassis telemetry trace: session header plus events, version 1. The contract between chassis_telemetry (producer) and the chassis viewer (consumer) — see TRACE_FORMAT.md. Readers ignore unknown fields and tolerate unknown enum values; breaking changes bump `version`.
@@ -269,4 +274,25 @@ export interface CustomEvent {
   kind: 'custom'
   name: string
   data: Fields
+}
+/**
+ * An error nobody caught, outside any flow (no `vm`, no `dispatchId`): recorded by default (`TelemetryRecorder(captureUncaughtErrors: false)` opts out) or handed over by the app (`Telemetry.error`). `fatal` follows Dart's distinction (an Error is a bug, an Exception an expected failure). `library` and `context` are the framework's words for where it caught the error. `coalesced` counts the identical errors (same source, type, message, context) dropped since the previous recorded one because they came within the recorder's repeat window.
+ */
+export interface UncaughtErrorEvent {
+  seq: number
+  t: number
+  kind: 'uncaughtError'
+  source: UncaughtErrorSource
+  error: Value
+  stackTrace: string | null
+  fatal: boolean
+  /**
+   * The framework library that reported it, e.g. `widgets library`.
+   */
+  library?: string
+  /**
+   * What the framework was doing, e.g. `building TodoList`.
+   */
+  context?: string
+  coalesced: number
 }

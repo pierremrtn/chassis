@@ -6,6 +6,17 @@
   implementation), `ValueEncoder`, `TelemetrySink` + `MemorySink`,
   `Telemetry.log`, and the versioned trace format (`TRACE_FORMAT.md`,
   `trace.schema.json`).
+- Uncaught errors in the trace: by default the recorder chains onto
+  `FlutterError.onError` and `PlatformDispatcher.onError`
+  (`captureUncaughtErrors: false` opts out) and records what they see as
+  `uncaughtError` events — `source`
+  (`framework`, `isolate`, `manual`), `fatal`, the framework's `library` and
+  `context`, the stack trace; identical errors within `errorRepeatWindow`
+  (1 s) are coalesced into a count — then calls the previous handlers, so
+  nothing is swallowed. `Telemetry.error` / `TelemetryRecorder.recordError`
+  record the errors the app catches itself. The query layer lists them with
+  `errorsOf` (no flow, no chain; `source`, `context`, `fatal`) and counts
+  them in the overview.
 - Query layer, exported by `package:chassis_telemetry/trace.dart`
   (Flutter-free): `SessionModel` (flows by `dispatchId`, tracks by
   ViewModel instance, state histories, errors — built from a trace or fed

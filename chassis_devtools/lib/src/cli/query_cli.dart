@@ -219,7 +219,7 @@ const Map<String, String> _commandHelp = {
   'events': 'events after a cursor, filtered',
   'dispatch': 'the causal chain of one flow: dispatch <dispatchId>',
   'state': 'a ViewModel\'s state: state <vm> [--at-seq N | --at T] [--diff]',
-  'errors': 'every failed result or emission, with its chain',
+  'errors': 'every failed result or emission (with its chain) and every uncaught error',
   'map': 'the architecture map (static map + what the session observed)',
   'describe': 'one node of the map: describe <name|id>',
   'export': 'write the session as a .chassis-trace.json file',

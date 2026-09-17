@@ -1915,6 +1915,34 @@
         "type": "JournalViewModel",
         "id": 1
       }
+    },
+    {
+      "seq": 89,
+      "t": 417912,
+      "kind": "uncaughtError",
+      "source": "framework",
+      "error": {
+        "$type": "FlutterError",
+        "$repr": "A JournalViewModel was used after being disposed.\nOnce you have called dispose() on a JournalViewModel, it can no longer be used."
+      },
+      "stackTrace": "#0      recordScenario (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:490:25)\n<asynchronous suspension>\n#1      main.<anonymous closure> (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:618:19)\n<asynchronous suspension>\n#2      Declarer.test.<anonymous closure>.<anonymous closure> (package:test_api/src/backend/declarer.dart:253:15)\n<asynchronous suspension>\n#3      Declarer.test.<anonymous closure> (package:test_api/src/backend/declarer.dart:250:11)\n<asynchronous suspension>\n#4      Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:9)\n<asynchronous suspension>\n",
+      "fatal": true,
+      "library": "widgets library",
+      "context": "building JournalScreen(dirty)",
+      "coalesced": 0
+    },
+    {
+      "seq": 90,
+      "t": 417999,
+      "kind": "uncaughtError",
+      "source": "isolate",
+      "error": {
+        "$type": "SyncFailure",
+        "$repr": "SyncException: journal sync failed: 503 Service Unavailable"
+      },
+      "stackTrace": "#0      recordScenario (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:495:66)\n<asynchronous suspension>\n#1      main.<anonymous closure> (file:///Users/pm/Project/flutter_standards/chassis/chassis_telemetry/test/fixture_test.dart:618:19)\n<asynchronous suspension>\n#2      Declarer.test.<anonymous closure>.<anonymous closure> (package:test_api/src/backend/declarer.dart:253:15)\n<asynchronous suspension>\n#3      Declarer.test.<anonymous closure> (package:test_api/src/backend/declarer.dart:250:11)\n<asynchronous suspension>\n#4      Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:9)\n<asynchronous suspension>\n",
+      "fatal": false,
+      "coalesced": 0
     }
   ]
 }

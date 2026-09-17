@@ -34,10 +34,11 @@ void main() {
     final overview = overviewOf(model);
 
     test('counts the session', () {
-      expect(overview.eventCount, 88);
-      expect(overview.lastSeq, 88);
-      expect(overview.endT, 416787);
-      expect(overview.errorCount, 2);
+      expect(overview.eventCount, 90);
+      expect(overview.lastSeq, 90);
+      expect(overview.endT, 417999);
+      expect(overview.errorCount, 4);
+      expect(overview.uncaughtErrorCount, 2);
       expect(overview.customEvents, 2);
       expect(overview.openFlows, 0);
       expect(overview.aliveViewModels, 0);
@@ -98,16 +99,16 @@ void main() {
   group('eventsWhere', () {
     test('no filter returns everything, in order', () {
       final page = eventsWhere(model);
-      expect(page.events, hasLength(88));
+      expect(page.events, hasLength(90));
       expect(page.hasMore, isFalse);
-      expect(page.nextAfterSeq, 88);
+      expect(page.nextAfterSeq, 90);
     });
 
     test('afterSeq is an exclusive cursor', () {
       final page = eventsWhere(model, afterSeq: 86);
-      expect(page.events.map((e) => e.seq), [87, 88]);
-      expect(eventsWhere(model, afterSeq: 88).events, isEmpty);
-      expect(eventsWhere(model, afterSeq: 88).nextAfterSeq, 88);
+      expect(page.events.map((e) => e.seq), [87, 88, 89, 90]);
+      expect(eventsWhere(model, afterSeq: 90).events, isEmpty);
+      expect(eventsWhere(model, afterSeq: 90).nextAfterSeq, 90);
     });
 
     test('kinds', () {
@@ -154,7 +155,11 @@ void main() {
     test('time window', () {
       final page = eventsWhere(model, fromT: 7613, toT: 7803);
       expect(page.events.map((e) => e.seq), [12, 13, 14, 15, 16]);
-      expect(eventsWhere(model, fromT: 416787).events.single.seq, 88);
+      expect(eventsWhere(model, fromT: 416787).events.map((e) => e.seq), [
+        88,
+        89,
+        90,
+      ]);
       expect(eventsWhere(model, toT: 117).events, isEmpty);
     });
 
@@ -165,11 +170,11 @@ void main() {
       expect(first.nextAfterSeq, 5);
       final second = eventsWhere(model, afterSeq: first.nextAfterSeq, limit: 5);
       expect(second.events.map((e) => e.seq), [6, 7, 8, 9, 10]);
-      final last = eventsWhere(model, afterSeq: 85, limit: 5);
-      expect(last.events.map((e) => e.seq), [86, 87, 88]);
+      final last = eventsWhere(model, afterSeq: 87, limit: 5);
+      expect(last.events.map((e) => e.seq), [88, 89, 90]);
       expect(last.hasMore, isFalse);
       // An exact fit is not "more".
-      expect(eventsWhere(model, afterSeq: 85, limit: 3).hasMore, isFalse);
+      expect(eventsWhere(model, afterSeq: 87, limit: 3).hasMore, isFalse);
     });
 
     test('filters combine', () {
@@ -366,7 +371,7 @@ void main() {
   group('errorsOf', () {
     test('lists both failures with their chains', () {
       final errors = errorsOf(model);
-      expect(errors.map((e) => e.event.seq), [70, 82]);
+      expect(errors.map((e) => e.event.seq), [70, 82, 89, 90]);
       final timeout = errors[0];
       expect(timeout.flow!.messageType, 'GetDailySummaryQuery');
       expect(timeout.flow!.handler, 'GetDailySummaryHandler');
@@ -378,11 +383,61 @@ void main() {
       final delete = errors[1];
       expect(delete.flow!.messageType, 'DeleteMealCommand');
       expect(delete.description, startsWith('StateError · Bad state'));
+      expect(delete.source, isNull);
+    });
+
+    test('lists the uncaught errors: no flow, no chain, their source', () {
+      final [build, sync] = errorsOf(model).sublist(2);
+      expect(build.flow, isNull);
+      expect(build.chain, isNull);
+      expect(build.source, 'framework');
+      expect(build.context, 'building JournalScreen(dirty)');
+      expect(build.fatal, isTrue);
+      // The description keeps the first line of a multi-line message.
+      expect(
+        build.description,
+        'FlutterError · A JournalViewModel was used after being disposed.',
+      );
+      expect(sync.source, 'isolate');
+      expect(sync.context, isNull);
+      expect(sync.fatal, isFalse);
+      expect(
+        sync.description,
+        'SyncFailure · SyncException: journal sync failed: '
+        '503 Service Unavailable',
+      );
+      // Described like the viewer's row: the type, then message · context.
+      final d = describeEvent(model, build.event);
+      expect(d.kindClass, 'k-error');
+      expect(d.isError, isTrue);
+      expect(d.subject, 'FlutterError');
+      expect(
+        d.detail,
+        'A JournalViewModel was used after being disposed. · '
+        'building JournalScreen(dirty)',
+      );
+      expect(d.owner, '');
+      expect(d.flowId, isNull);
+      expect(payloadOf(build.event)!.label, 'FlutterError');
+      expect((payloadOf(build.event)!.value as Map).keys, [
+        r'$type',
+        'source',
+        'fatal',
+        'library',
+        'context',
+        'error',
+        'stackTrace',
+      ]);
     });
 
     test('afterSeq', () {
-      expect(errorsOf(model, afterSeq: 70).map((e) => e.event.seq), [82]);
-      expect(errorsOf(model, afterSeq: 82), isEmpty);
+      expect(errorsOf(model, afterSeq: 70).map((e) => e.event.seq), [
+        82,
+        89,
+        90,
+      ]);
+      expect(errorsOf(model, afterSeq: 82).map((e) => e.event.seq), [89, 90]);
+      expect(errorsOf(model, afterSeq: 90), isEmpty);
     });
 
     test('serializes', () {
@@ -393,6 +448,15 @@ void main() {
       expect(json['handler'], 'GetDailySummaryHandler');
       expect((json['error'] as Map)[r'$type'], 'TimeoutFailure');
       expect((json['chain'] as List), hasLength(4));
+      final uncaught = errorsOf(model)[2].toJson();
+      expect(uncaught['seq'], 89);
+      expect(uncaught['kind'], 'uncaughtError');
+      expect(uncaught['source'], 'framework');
+      expect(uncaught['context'], 'building JournalScreen(dirty)');
+      expect(uncaught['fatal'], isTrue);
+      expect(uncaught.containsKey('dispatchId'), isFalse);
+      expect(uncaught.containsKey('chain'), isFalse);
+      expect((uncaught['error'] as Map)[r'$type'], 'FlutterError');
     });
   });
 }

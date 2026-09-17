@@ -266,7 +266,9 @@ String renderOverview(SessionOverview o) {
       'Policy outcomes: ${outcomes.isEmpty ? 'none' : outcomes.join(' · ')}',
     )
     ..add(
-      'Errors: ${o.errorCount} · Custom events: ${o.customEvents}'
+      'Errors: ${o.errorCount}'
+      '${o.uncaughtErrorCount > 0 ? ' (${o.uncaughtErrorCount} uncaught)' : ''}'
+      ' · Custom events: ${o.customEvents}'
       '${o.openFlows > 0 ? ' · Open flows: ${o.openFlows}' : ''}',
     );
   return lines.join('\n');
@@ -370,7 +372,8 @@ String renderState(VmState state) {
 // ── Errors ───────────────────────────────────────────────────────────────
 
 /// Renders the errors, one block each: the event line, the description,
-/// the chain in short.
+/// the chain in short — or, for an uncaught error, where it came from —
+/// and the head of the stack trace.
 String renderErrors(SessionModel model, List<ErrorEntry> errors) {
   if (errors.isEmpty) return '(no errors)';
   final lines = <String>[];
@@ -381,6 +384,14 @@ String renderErrors(SessionModel model, List<ErrorEntry> errors) {
     if (chain != null) {
       final steps = chain.steps.map((s) => _shortStep(s.event)).join(' → ');
       lines.add('  $steps · total ${formatDuration(chain.totalUs)}');
+    }
+    if (entry.source != null) {
+      final data = entry.event.data;
+      final library = data['library'];
+      final coalesced = data['coalesced'];
+      lines.add(
+        '  ${[entry.source, if (entry.fatal != null) entry.fatal! ? 'fatal' : 'non-fatal', if (library is String) library, if (entry.context != null) entry.context, if (coalesced is num && coalesced > 0) '+$coalesced identical'].join(' · ')}',
+      );
     }
     final stack = _stackOf(entry);
     if (stack != null) {
@@ -403,10 +414,12 @@ String _shortStep(TraceEvent event) => switch (event.kind) {
 };
 
 String? _stackOf(ErrorEntry entry) {
-  final value = entry.event.kind == TraceEventKind.resultReceived
-      ? entry.event.data['result']
-      : entry.event.data['state'];
-  final stack = asObject(value)?['stackTrace'];
+  final data = entry.event.data;
+  final stack = switch (entry.event.kind) {
+    TraceEventKind.uncaughtError => data['stackTrace'],
+    TraceEventKind.resultReceived => asObject(data['result'])?['stackTrace'],
+    _ => asObject(data['state'])?['stackTrace'],
+  };
   return stack is String && stack.isNotEmpty ? stack : null;
 }
 

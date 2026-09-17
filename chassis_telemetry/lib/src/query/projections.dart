@@ -135,7 +135,12 @@ class const SessionOverview({
 
   /// `policyOutcome` decisions → count.
   required final Map<String, int> policyOutcomes,
+
+  /// Failed results and emissions, plus the uncaught errors.
   required final int errorCount,
+
+  /// The `uncaughtError` events among [errorCount].
+  required final int uncaughtErrorCount,
   required final int customEvents,
 
   /// Flows still open (in flight, requested, or active watches).
@@ -152,6 +157,7 @@ class const SessionOverview({
     'messages': [for (final m in messages) m.toJson()],
     'policyOutcomes': policyOutcomes,
     'errorCount': errorCount,
+    'uncaughtErrorCount': uncaughtErrorCount,
     'customEvents': customEvents,
     'openFlows': openFlows,
   };
@@ -213,6 +219,9 @@ SessionOverview overviewOf(SessionModel model) {
     messages: sortedMessages,
     policyOutcomes: policyOutcomes,
     errorCount: model.errors.length,
+    uncaughtErrorCount: model.errors
+        .where((e) => e.kind == TraceEventKind.uncaughtError)
+        .length,
     customEvents: model.events
         .where((e) => e.kind == TraceEventKind.custom)
         .length,
@@ -433,8 +442,9 @@ VmState? stateOf(
 
 // ── Errors ───────────────────────────────────────────────────────────────
 
-/// One error of the session: the event carrying the `AsyncError`, its
-/// flow, and the chain that led to it.
+/// One error of the session: a `resultReceived` / `watchEmission` carrying
+/// an `AsyncError` — with its flow and the chain that led to it — or an
+/// `uncaughtError`, which has neither ([source] says where it came from).
 class const ErrorEntry({
   required final TraceEvent event,
   required final Flow? flow,
@@ -445,11 +455,25 @@ class const ErrorEntry({
   /// `Type · message`.
   required final String description,
   required final DispatchChain? chain,
+
+  /// `uncaughtError` only: `framework`, `isolate`, or `manual`.
+  final String? source,
+
+  /// `uncaughtError` only: where the framework caught it (`building
+  /// TodoList`).
+  final String? context,
+
+  /// `uncaughtError` only: whether the error is a bug (an `Error`) rather
+  /// than an expected failure.
+  final bool? fatal,
 }) {
   Map<String, Object?> toJson() => {
     'seq': event.seq,
     't': event.t,
     'kind': event.kind.name,
+    if (source != null) 'source': source,
+    if (context != null) 'context': context,
+    if (fatal != null) 'fatal': fatal,
     if (event.dispatchId != null) 'dispatchId': event.dispatchId,
     if (flow != null) 'vm': flow!.vm.toJson(),
     if (flow != null) 'messageType': flow!.messageType,
@@ -467,9 +491,22 @@ List<ErrorEntry> errorsOf(SessionModel model, {int afterSeq = 0}) => [
 ];
 
 ErrorEntry _errorEntry(SessionModel model, TraceEvent event) {
+  final data = event.data;
+  if (event.kind == TraceEventKind.uncaughtError) {
+    return ErrorEntry(
+      event: event,
+      flow: null,
+      error: data['error'],
+      description: describeError(data['error']),
+      chain: null,
+      source: data['source'] as String?,
+      context: data['context'] as String?,
+      fatal: data['fatal'] as bool?,
+    );
+  }
   final value = event.kind == TraceEventKind.resultReceived
-      ? event.data['result']
-      : event.data['state'];
+      ? data['result']
+      : data['state'];
   final error = errorOf(value);
   return ErrorEntry(
     event: event,

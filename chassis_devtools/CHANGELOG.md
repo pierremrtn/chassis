@@ -16,3 +16,7 @@
   `--follow`), `dispatch`, `state`, `errors`, `map`, `describe`, `export`,
   `mark`; text or `--format json`; against the running viewer or a trace
   file (`--file`).
+- Uncaught errors: `/errors` and `query errors` list the `uncaughtError`
+  events with their source, context, and stack head; the viewer draws them
+  as a row above the timeline's tracks, lists them in the Errors tab, and
+  inspects them like any event.

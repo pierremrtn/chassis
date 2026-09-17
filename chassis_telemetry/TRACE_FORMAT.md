@@ -117,9 +117,15 @@ dispatchRequested ─ policyOutcome ─┬─ (immediate|queued|debounced→) di
 |---|---|---|
 | `custom` | `name`, `data: Fields` | `Telemetry.log(name, data:)` — infrastructure signals (`session.expired`), system events (connectivity, lifecycle), business annotations. No `vm`, no `dispatchId` |
 
+### uncaught errors — outside any flow
+
+| kind | fields | notes |
+|---|---|---|
+| `uncaughtError` | `source: framework\|isolate\|manual`, `error: Value`, `stackTrace: string?`, `fatal: bool`, `library?`, `context?`, `coalesced: int` | an error nobody caught, recorded by default (`TelemetryRecorder(captureUncaughtErrors: false)` opts out) or handed over by the app (`Telemetry.error`). `framework`: reported through `FlutterError.onError` — a build, layout, paint, or gesture callback threw; `library` and `context` are the framework's words (`widgets library`, `building TodoList`). `isolate`: left unhandled in the root isolate (`PlatformDispatcher.onError`) — an unawaited future failed. `manual`: given by the app. `fatal` follows Dart's distinction: an `Error` is a bug, an `Exception` an expected failure. `coalesced`: identical errors (same source, type, message, context) dropped since the previous recorded one because they came within the recorder's repeat window (1 s by default) — a widget that throws on every frame records once a second. No `vm`, no `dispatchId`: `t` places it among the flows it interrupted |
+
 ## Values
 
-Payloads (`state`, `next`, `event`, `params`, `result`, `data`) are encoded
+Payloads (`state`, `next`, `event`, `params`, `result`, `data`, `error`) are encoded
 by `ValueEncoder`: best-effort, reflection-free, bounded, redacted. The
 shape is recursive:
 
@@ -166,6 +172,9 @@ are bare). Private implementation names lose their underscore (`Map`, not
   precedes the `stateChanged` the callback performs (the user applies) —
   both levels are recorded on purpose; the viewer relates them by order on
   the same `vm`.
+- **Errors**: a `resultReceived`/`watchEmission` carrying an `AsyncError`
+  is a flow's failure — its chain says how it got there; an `uncaughtError`
+  belongs to no flow — the events just before it are its context.
 - **Handlers**: `session.handlers` maps message type → handler type; the
   static map (`chassis_builder`'s `map.json`) adds ports, implementations,
   features, and edge provenance.

@@ -317,7 +317,8 @@ class SessionModel(final TraceHeader header) {
       h.message: HandlerEntry(handler: h.handler, kind: h.kind),
   };
 
-  /// `resultReceived` / `watchEmission` events carrying an `AsyncError`.
+  /// `resultReceived` / `watchEmission` events carrying an `AsyncError` —
+  /// a flow's failure — and `uncaughtError` events, in `seq` order.
   final List<TraceEvent> errors = [];
 
   /// `t` of the last event.
@@ -552,6 +553,8 @@ class SessionModel(final TraceHeader header) {
         _attributeToTrack(event, flow);
       case TraceEventKind.custom:
         break;
+      case TraceEventKind.uncaughtError:
+        errors.add(event);
     }
   }
 

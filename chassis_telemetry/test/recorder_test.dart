@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ErrorCallback, PlatformDispatcher;
 
 import 'package:chassis_flutter/chassis_flutter.dart';
 import 'package:chassis_telemetry/chassis_telemetry.dart';
@@ -125,7 +126,11 @@ void main() {
     Chassis.initialize(mediator, telemetry: recorder);
   });
 
-  tearDown(Chassis.reset);
+  tearDown(() async {
+    // Hands the error handlers back (the capture is on by default).
+    await recorder.close();
+    Chassis.reset();
+  });
 
   group('session header', () {
     test('is emitted once, at initialize, with the handler registry', () {
@@ -163,6 +168,7 @@ void main() {
     test('is emitted at the first event when nothing installed it', () {
       final lateSink = RecordingSink();
       final standalone = TelemetryRecorder(sinks: [lateSink]);
+      addTearDown(standalone.close);
       expect(lateSink.starts, 0);
       standalone.log('boot');
       expect(lateSink.starts, 1);
@@ -174,6 +180,8 @@ void main() {
     test('session ids are unique by default', () {
       final a = TelemetryRecorder(sinks: const []);
       final b = TelemetryRecorder(sinks: const []);
+      addTearDown(a.close);
+      addTearDown(b.close);
       expect(a.header.id, isNot(b.header.id));
     });
   });
@@ -430,6 +438,188 @@ void main() {
         expect(sink.events, isEmpty);
       },
     );
+  });
+
+  group('uncaught errors', () {
+    // The handlers in place before the recorder: what it must chain onto
+    // and hand back.
+    final reported = <FlutterErrorDetails>[];
+    final platformSeen = <Object>[];
+    late FlutterExceptionHandler? previousOnError;
+    late ErrorCallback? previousPlatformOnError;
+    late ErrorCallback platformHandler;
+
+    setUp(() {
+      reported.clear();
+      platformSeen.clear();
+      previousOnError = FlutterError.onError;
+      previousPlatformOnError = PlatformDispatcher.instance.onError;
+      FlutterError.onError = reported.add;
+      platformHandler = (error, stack) {
+        platformSeen.add(error);
+        return true;
+      };
+      PlatformDispatcher.instance.onError = platformHandler;
+    });
+
+    tearDown(() {
+      FlutterError.onError = previousOnError;
+      PlatformDispatcher.instance.onError = previousPlatformOnError;
+    });
+
+    TelemetryRecorder capturing(
+      RecordingSink sink, {
+      Duration window = const Duration(seconds: 1),
+    }) {
+      final r = TelemetryRecorder(
+        sinks: [sink],
+        sessionId: 'errors',
+        errorRepeatWindow: window,
+      );
+      addTearDown(r.close);
+      return r;
+    }
+
+    test('a framework error is recorded with its context, then handed on', () {
+      final errors = RecordingSink();
+      capturing(errors);
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: StateError('widget bug'),
+          stack: StackTrace.current,
+          library: 'widgets library',
+          context: ErrorDescription('building Probe'),
+        ),
+      );
+      expect(errors.summary, ['uncaughtError']);
+      final event = errors.events.single;
+      expect(event.vm, isNull);
+      expect(event.dispatchId, isNull);
+      final data = event.data;
+      expect(data['source'], 'framework');
+      expect(data['library'], 'widgets library');
+      expect(data['context'], 'building Probe');
+      expect(data['fatal'], isTrue);
+      expect(data['coalesced'], 0);
+      expect((data['error'] as Map)[r'$type'], 'StateError');
+      expect((data['error'] as Map)[r'$repr'], 'Bad state: widget bug');
+      expect(data['stackTrace'], isA<String>());
+      // The handler that was there still ran.
+      expect(reported.map((d) => d.exception), [isA<StateError>()]);
+    });
+
+    test('an isolate error is recorded; the previous handler decides', () {
+      final errors = RecordingSink();
+      capturing(errors);
+      final handled = PlatformDispatcher.instance.onError!(
+        const FormatException('bad payload'),
+        StackTrace.current,
+      );
+      expect(handled, isTrue);
+      expect(platformSeen, [isA<FormatException>()]);
+      final data = errors.events.single.data;
+      expect(data['source'], 'isolate');
+      expect(data['fatal'], isFalse);
+      expect(data.containsKey('library'), isFalse);
+      expect(data.containsKey('context'), isFalse);
+    });
+
+    test('a silent framework error is handed on, not recorded', () {
+      final errors = RecordingSink();
+      capturing(errors);
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: StateError('quiet'), silent: true),
+      );
+      expect(errors.events, isEmpty);
+      expect(reported, hasLength(1));
+    });
+
+    test('identical errors within the window are coalesced', () async {
+      final errors = RecordingSink();
+      final r = capturing(errors, window: const Duration(milliseconds: 50));
+      final same = StateError('same');
+      for (var i = 0; i < 3; i++) {
+        r.recordError(same, null);
+      }
+      expect(errors.events, hasLength(1));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      r.recordError(same, null);
+      expect(errors.events, hasLength(2));
+      expect(errors.events.last.data['coalesced'], 2);
+      // Another message is another signature.
+      r.recordError(StateError('other'), null);
+      expect(errors.events, hasLength(3));
+      expect(errors.events.last.data['coalesced'], 0);
+    });
+
+    test('Telemetry.error records on the active recorder as manual', () {
+      final errors = RecordingSink();
+      capturing(errors);
+      Telemetry.error(
+        const FormatException('bad payload'),
+        StackTrace.current,
+        context: 'parsing the feed',
+      );
+      final data = errors.events.single.data;
+      expect(data['source'], 'manual');
+      expect(data['context'], 'parsing the feed');
+      expect(data['fatal'], isFalse);
+    });
+
+    test('a throwing sink while recording an error does not loop', () {
+      final errors = RecordingSink();
+      final r = TelemetryRecorder(sinks: [ThrowingSink(), errors]);
+      addTearDown(r.close);
+      FlutterError.reportError(FlutterErrorDetails(exception: StateError('x')));
+      // The sound sink got the error; the throwing sink's two failures
+      // (start, add) and the original error reached the previous handler,
+      // once each.
+      expect(errors.summary, ['uncaughtError']);
+      expect(reported.map((d) => d.library), [
+        'chassis_telemetry',
+        'chassis_telemetry',
+        'Flutter framework',
+      ]);
+    });
+
+    test('close hands the handlers back; nothing is recorded after', () async {
+      final errors = RecordingSink();
+      final r = capturing(errors);
+      expect(FlutterError.onError, isNot(reported.add));
+      await r.close();
+      expect(FlutterError.onError, reported.add);
+      expect(PlatformDispatcher.instance.onError, same(platformHandler));
+      FlutterError.reportError(FlutterErrorDetails(exception: StateError('x')));
+      expect(errors.events, isEmpty);
+      expect(reported, hasLength(1));
+    });
+
+    test('the recorder\'s own reports are handed on, not recorded', () {
+      final errors = RecordingSink();
+      final r = TelemetryRecorder(sinks: [ThrowingSink(), errors]);
+      addTearDown(r.close);
+      r.log('boot');
+      // The throwing sink failed at start and at add: both reached the
+      // previous handler as chassis_telemetry reports, and the sound sink
+      // holds the custom event only — no uncaughtError about the sink.
+      expect(errors.summary, ['custom']);
+      expect(reported.map((d) => d.library), [
+        'chassis_telemetry',
+        'chassis_telemetry',
+      ]);
+    });
+
+    test('opted out, the handlers are untouched', () {
+      final r = TelemetryRecorder(
+        sinks: [RecordingSink()],
+        captureUncaughtErrors: false,
+      );
+      addTearDown(r.close);
+      expect(FlutterError.onError, reported.add);
+      expect(PlatformDispatcher.instance.onError, same(platformHandler));
+      FlutterError.reportError(FlutterErrorDetails(exception: StateError('x')));
+      expect(reported, hasLength(1));
+    });
   });
 
   group('sinks', () {

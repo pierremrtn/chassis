@@ -1,7 +1,7 @@
 // A realistic end-to-end scenario — three ViewModels, every RunPolicy, a
-// failure, an optimistic rollback, watches, custom events, a disposal —
-// recorded through a real Mediator. It doubles as the generator of the
-// sample trace the viewer uses in development and CI:
+// failure, an optimistic rollback, watches, custom events, a disposal, two
+// uncaught errors — recorded through a real Mediator. It doubles as the
+// generator of the sample trace the viewer uses in development and CI:
 //
 //   UPDATE_FIXTURES=1 flutter test test/fixture_test.dart
 //
@@ -13,6 +13,7 @@ import 'dart:io';
 
 import 'package:chassis_flutter/chassis_flutter.dart';
 import 'package:chassis_telemetry/chassis_telemetry.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // ── Domain ───────────────────────────────────────────────────────────────
@@ -61,6 +62,13 @@ class const WeightEntry({
 class TimeoutFailure implements Exception {
   @override
   String toString() => 'TimeoutException: summary service did not answer';
+}
+
+/// A background sync that fails after everything on screen is gone.
+class SyncFailure implements Exception {
+  @override
+  String toString() =>
+      'SyncException: journal sync failed: 503 Service Unavailable';
 }
 
 // ── Ports + in-memory implementations ────────────────────────────────────
@@ -386,6 +394,13 @@ Future<Trace> recordScenario() async {
     ..registerCommandHandler(UpdateWeightHandler(repository: weight))
     ..registerQueryHandler(WatchWeightHistoryHandler(repository: weight));
 
+  // The framework's console handler would print the sample error below;
+  // a silent one stands in for the scenario, and the recorder chains onto
+  // it as it would onto the real one.
+  final previousOnError = FlutterError.onError;
+  FlutterError.onError = (_) {};
+  addTearDown(() => FlutterError.onError = previousOnError);
+
   final sink = MemorySink();
   final recorder = TelemetryRecorder(
     sinks: [sink],
@@ -457,6 +472,25 @@ Future<Trace> recordScenario() async {
   await tick();
   searchVm.dispose();
   journalVm.dispose();
+  await tick();
+
+  // Errors outside any flow, once everything is disposed: a widget still
+  // bound to the journal throws on its next build — the framework reports
+  // it — and a fire-and-forget sync fails in the root isolate (invoked
+  // here as the engine would; a real unhandled error would fail the test).
+  FlutterError.reportError(
+    FlutterErrorDetails(
+      exception: FlutterError(
+        'A JournalViewModel was used after being disposed.\n'
+        'Once you have called dispose() on a JournalViewModel, it can no '
+        'longer be used.',
+      ),
+      stack: StackTrace.current,
+      library: 'widgets library',
+      context: ErrorDescription('building JournalScreen(dirty)'),
+    ),
+  );
+  PlatformDispatcher.instance.onError!(SyncFailure(), StackTrace.current);
   await tick();
 
   await recorder.close();
@@ -547,6 +581,24 @@ void main() {
           e.data['name'] == 'session.expired',
     );
     expect((expired.data['data'] as Map)['token'], {r'$redacted': true});
+
+    // Two errors outside any flow, last: the framework's, then the
+    // isolate's — neither with a ViewModel or a dispatch.
+    final uncaught = trace.events
+        .where((e) => e.kind == TraceEventKind.uncaughtError)
+        .toList();
+    expect(s.sublist(s.length - 2), ['uncaughtError', 'uncaughtError']);
+    expect(uncaught.map((e) => e.data['source']), ['framework', 'isolate']);
+    final build = uncaught.first.data;
+    expect(build['library'], 'widgets library');
+    expect(build['context'], 'building JournalScreen(dirty)');
+    expect(build['fatal'], isTrue);
+    expect((build['error'] as Map)[r'$type'], 'FlutterError');
+    expect(build['coalesced'], 0);
+    final sync = uncaught.last.data;
+    expect(sync['fatal'], isFalse);
+    expect((sync['error'] as Map)[r'$type'], 'SyncFailure');
+    expect(sync['stackTrace'], isA<String>());
 
     // Disposal closes the weight watch first.
     final weightDisposed = s.indexOf('viewModelDisposed WeightViewModel#2');
