@@ -89,17 +89,13 @@ a {
   text-decoration: none;
 }
 
+/* Native scrollbars are hidden: the scrolling surfaces draw their own over
+   the content (components/scroll/OverlayScrollbar.tsx), so no gutter. */
+* {
+  scrollbar-width: none;
+}
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-thumb {
-  background: #232738;
-  border-radius: 5px;
-  border: 2px solid var(--bg-panel);
-}
-::-webkit-scrollbar-track {
-  background: transparent;
+  display: none;
 }
 
 /* ── Primitives ───────────────────────────────────────────────────────── */

@@ -8,6 +8,7 @@ import { formatClock, formatDuration, formatTick } from '../../trace/time'
 import type { TraceEvent } from '../../trace/types.gen'
 import { Band } from '../bands/Band'
 import { changedFieldsOf, fieldsLabel, logDetail, stepLog } from '../events/logRows'
+import { OverlayScrollbar } from '../scroll/OverlayScrollbar'
 import './timeline.css'
 
 const GUTTER = 224
@@ -889,6 +890,7 @@ export function TimelineBand() {
     >
       <div className="timeline" ref={wrapRef}>
         <div className="timeline__scroll" ref={scrollRef}>
+          <OverlayScrollbar scroller={scrollRef} />
           <div className="timeline__labels" style={{ top: RULER_H }}>
             {errorsRowH > 0 && <ErrorsLabel count={uncaught.length} height={errorsRowH} />}
             {rows.map((row) => (

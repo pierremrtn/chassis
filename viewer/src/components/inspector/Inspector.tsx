@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Copy, Crosshair, Filter, X } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 
 import { chainLabel, describeEvent, payloadOf } from '../../model/describe'
 import { diffValues, changedFields } from '../../model/diff'
@@ -10,6 +10,7 @@ import { formatClock, formatDuration } from '../../trace/time'
 import { expandReprs } from '../../trace/repr'
 import type { TraceEvent, Value } from '../../trace/types.gen'
 import { toJsonText } from '../../trace/value'
+import { OverlayScrollbar } from '../scroll/OverlayScrollbar'
 import { ValueTree } from './ValueTree'
 import './inspector.css'
 
@@ -24,6 +25,7 @@ export function Inspector({ selection }: { selection: Selection }) {
   const historyForward = useStore((s) => s.historyForward)
   const staticMap = useStore((s) => s.staticMap)
   const graph = useMemo(() => buildGraph(model, staticMapFor(model, staticMap)), [model, version, staticMap])
+  const bodyRef = useRef<HTMLDivElement>(null)
 
   let body: React.ReactNode
   if (selection.type === 'event') {
@@ -55,7 +57,8 @@ export function Inspector({ selection }: { selection: Selection }) {
           <X />
         </button>
       </header>
-      <div className="inspector__body">
+      <div className="inspector__body" ref={bodyRef}>
+        <OverlayScrollbar scroller={bodyRef} />
         {body}
       </div>
     </div>

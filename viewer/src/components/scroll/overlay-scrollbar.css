@@ -1,0 +1,33 @@
+/* Scrollbars drawn over the content — see OverlayScrollbar.tsx. The anchor
+   is a sticky, sizeless first child of the scrolling element; the thumbs are
+   placed from it. */
+.osb {
+  position: sticky;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.osb__thumb {
+  position: absolute;
+  border-radius: 3px;
+  background: rgba(155, 162, 184, 0.32);
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+.osb__thumb.v {
+  width: 6px;
+}
+.osb__thumb.h {
+  height: 6px;
+}
+.osb__thumb.shown {
+  opacity: 1;
+  pointer-events: auto;
+}
+.osb__thumb:hover,
+.osb__thumb.dragging {
+  background: rgba(155, 162, 184, 0.55);
+}

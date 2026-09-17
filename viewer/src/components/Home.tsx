@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 
 import type { SessionSummary } from '../api/client'
 import { useStore } from '../store/store'
+import { OverlayScrollbar } from './scroll/OverlayScrollbar'
 import { formatClock, formatCount, formatRecordedAt } from '../trace/time'
 import './home.css'
 
@@ -22,6 +23,7 @@ export function Home() {
   const navigate = useStore((s) => s.navigate)
   const deleteRecording = useStore((s) => s.deleteRecording)
   const fileInput = useRef<HTMLInputElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     void refreshSessions()
@@ -44,7 +46,8 @@ export function Home() {
     : null
 
   return (
-    <div className="home">
+    <div className="home" ref={scroller}>
+      <OverlayScrollbar scroller={scroller} />
       {offline && (
         <div className="banner error">
           <AlertTriangle />

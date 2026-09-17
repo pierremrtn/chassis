@@ -7,6 +7,7 @@ import { useStore, type EventsTab } from '../../store/store'
 import { formatClockShort, formatDuration } from '../../trace/time'
 import type { TraceEvent } from '../../trace/types.gen'
 import { Band } from '../bands/Band'
+import { OverlayScrollbar } from '../scroll/OverlayScrollbar'
 import { inLog, logDetail } from './logRows'
 import './events.css'
 
@@ -186,6 +187,7 @@ export function EventsBand() {
             if (target === e.currentTarget || target.classList.contains('events__spacer')) select(null)
           }}
         >
+          <OverlayScrollbar scroller={scroller} />
           {rows.length === 0 ? (
             <div className="empty">
               <h3>No events{filters.subject ? ` concern ${filters.subject}` : ''}</h3>
