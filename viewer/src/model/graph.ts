@@ -134,6 +134,25 @@ export function parseStaticMap(json: unknown): StaticMap {
   }
 }
 
+/**
+ * The static map, if it describes this session's app: a served map belongs
+ * to the directory the viewer was started from, not to every trace opened
+ * in it. It fits when something the session observed is declared in it —
+ * and stands until the session has observed anything at all.
+ */
+export function staticMapFor(model: SessionModel | null, map: StaticMap | null): StaticMap | null {
+  if (!map || !model) return map
+  const observed = [
+    ...model.handlers.keys(),
+    ...[...model.handlers.values()].map((h) => h.handler),
+    ...[...model.tracks.values()].map((t) => t.vm.type),
+    ...[...model.flows.values()].map((f) => f.messageType),
+  ]
+  if (observed.length === 0) return map
+  const declared = new Set(map.nodes.map((n) => n.name))
+  return observed.some((name) => declared.has(name)) ? map : null
+}
+
 // ── Ids ─────────────────────────────────────────────────────────────────
 
 export const vmNodeId = (type: string) => `vm:${type}`
@@ -335,16 +354,28 @@ export const ROW_GAP = 14
  * neighbors it would have had in the ideal ordering, and gets a rank of
  * its own. Pass the same map on every call (the function mutates it).
  */
+/** The layers (per `layerOf`) that hold a visible node, in order — the map's columns. */
+export function presentLayers(graph: Graph, visible: Set<string>, layerOf: Record<NodeKind, number> = LAYER_OF): number[] {
+  return [...new Set([...visible].map((id) => layerOf[graph.nodes.get(id)!.kind]))].sort((a, b) => a - b)
+}
+
 export function layoutGraph(
   graph: Graph,
   visible: Set<string>,
   order?: Map<string, number>,
   ranks?: Map<string, number>,
+  /** Column per kind; a view may merge columns (ports and implementations). */
+  layerOf: Record<NodeKind, number> = LAYER_OF,
 ): Map<string, LayoutNode> {
-  const columns: string[][] = [[], [], [], [], []]
+  // Only layers with a visible node become columns: a hidden layer takes
+  // no space, and its neighbors' columns sit next to each other.
+  const layers = presentLayers(graph, visible, layerOf)
+  const columnOf = new Map(layers.map((layer, i) => [layer, i]))
+  const columnOfNode = (id: string) => columnOf.get(layerOf[graph.nodes.get(id)!.kind])!
+  const columns: string[][] = layers.map(() => [])
   for (const n of graph.nodes.values()) {
     if (!visible.has(n.id)) continue
-    columns[LAYER_OF[n.kind]]!.push(n.id)
+    columns[columnOfNode(n.id)]!.push(n.id)
   }
   const initialIndex = (id: string) => order?.get(id) ?? 0
   for (const col of columns) {
@@ -355,24 +386,24 @@ export function layoutGraph(
     for (const col of columns) col.forEach((id, i) => position.set(id, i))
   }
   reindex()
-  const adjacent = (id: string, layer: number): number[] => {
+  const adjacent = (id: string, column: number): number[] => {
     const out: number[] = []
     for (const e of graph.edges.values()) {
       if (!visible.has(e.from) || !visible.has(e.to)) continue
       if (e.from === id) {
         const p = position.get(e.to)
-        if (p !== undefined && LAYER_OF[graph.nodes.get(e.to)!.kind] === layer) out.push(p)
+        if (p !== undefined && columnOfNode(e.to) === column) out.push(p)
       } else if (e.to === id) {
         const p = position.get(e.from)
-        if (p !== undefined && LAYER_OF[graph.nodes.get(e.from)!.kind] === layer) out.push(p)
+        if (p !== undefined && columnOfNode(e.from) === column) out.push(p)
       }
     }
     return out
   }
   const sweep = (from: number, to: number, step: number) => {
-    for (let layer = from; layer !== to; layer += step) {
-      const col = columns[layer]!
-      const ref = layer - step
+    for (let column = from; column !== to; column += step) {
+      const col = columns[column]!
+      const ref = column - step
       const bary = new Map<string, number>()
       col.forEach((id, i) => {
         const adj = adjacent(id, ref)
@@ -382,9 +413,13 @@ export function layoutGraph(
       reindex()
     }
   }
-  for (let pass = 0; pass < 3; pass++) {
-    sweep(1, 5, 1)
-    sweep(3, -1, -1)
+  // Nothing to order across fewer than two columns (and `sweep` would
+  // never reach its bound).
+  if (columns.length >= 2) {
+    for (let pass = 0; pass < 3; pass++) {
+      sweep(1, columns.length, 1)
+      sweep(columns.length - 2, -1, -1)
+    }
   }
   // Stability: ranked nodes keep their order; newcomers are slotted between
   // the ranked nodes surrounding them in the ideal order just computed.
@@ -427,9 +462,9 @@ export function layoutGraph(
   // Columns are top-aligned: a node joining the tallest column must not
   // shift every other column.
   const layout = new Map<string, LayoutNode>()
-  columns.forEach((col, layer) => {
+  columns.forEach((col, column) => {
     col.forEach((id, i) => {
-      layout.set(id, { id, layer, x: layer * (NODE_W + COL_GAP), y: i * (NODE_H + ROW_GAP) })
+      layout.set(id, { id, layer: layers[column]!, x: column * (NODE_W + COL_GAP), y: i * (NODE_H + ROW_GAP) })
     })
   })
   return layout

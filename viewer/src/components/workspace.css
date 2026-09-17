@@ -26,4 +26,36 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  animation: inspector-in 160ms ease-out;
+}
+.workspace__inspector.closing {
+  animation: inspector-out 130ms ease-in forwards;
+}
+/* The content keeps its width while the panel slides: no reflow on the way. */
+.workspace__inspectorInner {
+  flex: none;
+  height: 100%;
+}
+@keyframes inspector-in {
+  from {
+    width: 0;
+  }
+}
+@keyframes inspector-out {
+  to {
+    width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace__inspector,
+  .workspace__inspector.closing {
+    animation-duration: 1ms;
+  }
+}
+
+.bandError {
+  flex: 1;
+  display: grid;
+  place-items: center;
 }

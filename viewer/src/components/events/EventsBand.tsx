@@ -1,12 +1,13 @@
-import { AlignLeft } from 'lucide-react'
+import { AlignLeft, Filter, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { describeEvent, flowKindClass, searchTextOf } from '../../model/describe'
-import { flowOfEvent, vmKey } from '../../model/session'
+import { flowOfEvent } from '../../model/session'
 import { useStore, type EventsTab } from '../../store/store'
-import { formatClockShort, formatCount, formatDuration } from '../../trace/time'
+import { formatClockShort, formatDuration } from '../../trace/time'
 import type { TraceEvent } from '../../trace/types.gen'
 import { Band } from '../bands/Band'
+import { inLog, logDetail } from './logRows'
 import './events.css'
 
 const ROW_H = 30
@@ -41,32 +42,37 @@ export function EventsBand() {
   const select = useStore((s) => s.select)
   const playhead = useStore((s) => s.playhead)
   const setPlayhead = useStore((s) => s.setPlayhead)
-  const recording = useStore((s) => s.recording)
+  // Live events reach the view unless a recording was stopped.
+  const following = useStore((s) => s.recorder !== 'stopped')
   const appConnected = useStore((s) => s.appConnected)
   const setHoveredFlow = useStore((s) => s.setHoveredFlow)
+  const focusEvent = useStore((s) => s.focusEvent)
+  const setLogEvents = useStore((s) => s.setLogEvents)
 
   const rows = useMemo(() => {
     void version
-    const q = filters.search.trim().toLowerCase()
-    const out: { event: TraceEvent; d: ReturnType<typeof describeEvent> }[] = []
+    const q = filters.subject?.toLowerCase() ?? ''
+    const out: { event: TraceEvent; d: ReturnType<typeof describeEvent>; detail: string }[] = []
     for (const event of model.events) {
+      // The log tells the story; the other tabs unfold every event of their kind.
+      if (filters.eventsTab === 'log' && !inLog(model, event)) continue
       if (filters.eventsTab === 'flow' && !FLOW_KINDS.has(event.kind)) continue
       if (filters.eventsTab === 'state' && !STATE_KINDS.has(event.kind)) continue
-      if (filters.vmKey) {
-        const flow = flowOfEvent(model, event)
-        const key = 'vm' in event && event.vm ? vmKey(event.vm) : flow ? vmKey(flow.vm) : null
-        if (key !== filters.vmKey) continue
-      }
       if (filters.eventsTab === 'errors') {
-        if (event.kind !== 'resultReceived' && event.kind !== 'watchEmission') continue
+        if (event.kind !== 'resultReceived' && event.kind !== 'watchEmission' && event.kind !== 'uncaughtError') continue
       }
       const d = describeEvent(model, event)
       if (filters.eventsTab === 'errors' && !d.isError) continue
       if (q && !searchTextOf(event, d).includes(q)) continue
-      out.push({ event, d })
+      out.push({ event, d, detail: logDetail(model, event, d) })
     }
     return out
-  }, [model, version, filters.eventsTab, filters.vmKey, filters.search])
+  }, [model, version, filters.eventsTab, filters.subject])
+
+  // What ↓ / ↑ and the transport step through: these rows, in this order.
+  useEffect(() => {
+    setLogEvents(rows.map(({ event }) => ({ seq: event.seq, t: event.t })))
+  }, [rows, setLogEvents])
 
   const errorCount = model.errors.length
   const selectedSeq = selection?.type === 'event' ? selection.seq : null
@@ -91,25 +97,28 @@ export function EventsBand() {
     setScrollTop(el.scrollTop)
     stickToBottom.current = el.scrollTop + el.clientHeight >= el.scrollHeight - ROW_H
   }
-  // Live: keep the newest row in view while the user is at the bottom.
+  // Live at the edge: keep the newest row in view while the user is at the bottom.
   useEffect(() => {
     const el = scroller.current
-    if (el && recording && appConnected && stickToBottom.current && !filters.followPlayhead) {
+    if (el && following && appConnected && stickToBottom.current && playhead === null) {
       el.scrollTop = el.scrollHeight
     }
-  }, [rows.length, recording, appConnected, filters.followPlayhead])
-  // Follow the playhead: scroll to the last event at or before it.
+  }, [rows.length, following, appConnected, playhead])
+  // The timeline is the time control: the row at the playhead stays in view.
   useEffect(() => {
     const el = scroller.current
-    if (!el || !filters.followPlayhead || playhead === null) return
-    let idx = 0
+    if (!el || playhead === null) return
+    let idx = -1
     for (let i = 0; i < rows.length; i++) {
       if (rows[i]!.event.t <= playhead) idx = i
       else break
     }
-    const target = idx * ROW_H - el.clientHeight / 2
-    el.scrollTop = Math.max(0, target)
-  }, [playhead, filters.followPlayhead, rows])
+    if (idx === -1) return
+    const top = idx * ROW_H
+    if (top < el.scrollTop || top + ROW_H > el.scrollTop + el.clientHeight) {
+      el.scrollTop = Math.max(0, top - el.clientHeight / 2)
+    }
+  }, [playhead, rows])
   // Keep the selected row visible when selection changes elsewhere.
   useEffect(() => {
     const el = scroller.current
@@ -133,24 +142,13 @@ export function EventsBand() {
     <Band
       icon={<AlignLeft />}
       title="Events"
-      meta={
-        <>
-          <b>{formatCount(rows.length)}</b>
-          {rows.length !== model.events.length ? ` of ${formatCount(model.events.length)}` : ' in session'}
-          {filters.followPlayhead ? ' · following the playhead' : ''}
-          {filters.vmKey ? ` · ${filters.vmKey.split('#')[0]}` : ''}
-        </>
-      }
-      collapsedMeta={`${formatCount(model.events.length)} events · ${errorCount} ${errorCount === 1 ? 'error' : 'errors'}`}
       actions={
         <>
-          <button
-            className={`pill${filters.followPlayhead ? ' on' : ''}`}
-            onClick={() => setFilters({ followPlayhead: !filters.followPlayhead })}
-            title="Scroll the log with the timeline playhead"
-          >
-            Follow <b>{filters.followPlayhead ? 'playhead' : 'live'}</b>
-          </button>
+          {filters.subject && (
+            <button className="pill on events__filter" onClick={() => setFilters({ subject: null })} title="Show all events">
+              <Filter /> <b>{filters.subject}</b> <X />
+            </button>
+          )}
           <div className="tabs">
             {TABS.map((t) => (
               <button
@@ -174,35 +172,50 @@ export function EventsBand() {
           <span>Time</span>
           <span>Subject</span>
           <span>Event</span>
-          <span>Flow</span>
+          <span title="Dispatch number: every run, read, or watch gets one; the events of one dispatch share it">Dispatch</span>
           <span>Source</span>
           <span className="right">Duration</span>
         </div>
-        <div className="events__scroll" ref={scroller} onScroll={onScroll}>
+        <div
+          className="events__scroll"
+          ref={scroller}
+          onScroll={onScroll}
+          onClick={(e) => {
+            // Empty area (no row under the pointer): clear the selection.
+            const target = e.target as HTMLElement
+            if (target === e.currentTarget || target.classList.contains('events__spacer')) select(null)
+          }}
+        >
           {rows.length === 0 ? (
             <div className="empty">
-              <h3>No events{filters.search ? ` match “${filters.search}”` : ''}</h3>
+              <h3>No events{filters.subject ? ` concern ${filters.subject}` : ''}</h3>
               <p>
                 {model.events.length === 0
                   ? 'Waiting for the app to dispatch.'
-                  : 'Try another tab, clear the search, or release the ViewModel filter (esc).'}
+                  : filters.subject
+                    ? 'Try another tab or lift the filter.'
+                    : 'Try another tab.'}
               </p>
             </div>
           ) : (
             <div className="events__spacer" style={{ height: rows.length * ROW_H }}>
-              {visible.map(({ event, d }, i) => {
+              {visible.map(({ event, d, detail }, i) => {
                 const idx = first + i
                 const isSelected = event.seq === selectedSeq
                 const inFlow = selectedFlow !== null && d.flowId === selectedFlow
+                const future = playhead !== null && event.t > playhead
+                // The source reads as a group: named where it changes, silent while it repeats.
+                const owner = idx > 0 && rows[idx - 1]!.d.owner === d.owner ? '' : d.owner
                 return (
                   <div
                     key={event.seq}
-                    className={`events__row${isSelected ? ' selected' : ''}${d.isError ? ' error' : ''}${inFlow && !isSelected ? ' inflow' : ''}`}
+                    className={`events__row${isSelected ? ' selected' : ''}${d.isError ? ' error' : ''}${inFlow && !isSelected ? ' inflow' : ''}${future ? ' future' : ''}`}
                     style={{ top: idx * ROW_H }}
                     onClick={() => {
                       select({ type: 'event', seq: event.seq })
                       setPlayhead(event.t)
                     }}
+                    onDoubleClick={() => focusEvent(event.seq)}
                     onMouseEnter={() => setHoveredFlow(d.flowId)}
                     onMouseLeave={() => setHoveredFlow(null)}
                   >
@@ -211,13 +224,13 @@ export function EventsBand() {
                       <span className={`swatch ${d.flow ? flowKindClass(d.flow) : d.kindClass}`} />
                       {d.subject}
                     </span>
-                    <span className="mono events__kind" title={`${event.kind}${d.detail ? ` · ${d.detail}` : ''}`}>
+                    <span className="mono events__kind" title={`${event.kind}${detail ? ` · ${detail}` : ''}`}>
                       <span className={d.isError ? 'k-error' : d.kindClass}>{event.kind}</span>
-                      {d.detail && <span className="dim events__detail"> · {d.detail}</span>}
+                      {detail && <span className="dim events__detail"> · {detail}</span>}
                     </span>
                     <span className="mono dim">{d.flowId !== null ? `#${d.flowId}` : ''}</span>
                     <span className="mono dim events__owner" title={d.owner}>
-                      {d.owner}
+                      {owner}
                     </span>
                     <span className={`mono right ${d.isError ? 'k-error' : 'k-success'}`}>
                       {d.durationUs !== null ? formatDuration(d.durationUs) : ''}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Home } from './components/Home'
 import { SessionWorkspace } from './components/SessionWorkspace'
 import { Shell } from './components/Shell'
+import { stepLog } from './components/events/logRows'
 import { useStore } from './store/store'
 
 export function App() {
@@ -24,11 +25,6 @@ export function App() {
       const target = e.target as HTMLElement | null
       const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       const s = useStore.getState()
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        document.getElementById('global-search')?.focus()
-        return
-      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         if (s.model) {
           e.preventDefault()
@@ -41,28 +37,25 @@ export function App() {
         return
       }
       if (e.key === 'Escape') {
-        if (s.selection) s.select(null)
-        else if (s.filters.vmKey) s.setFilters({ vmKey: null })
+        // First the panel, then the selection.
+        if (s.inspectorOpen) s.closeInspector()
+        else if (s.selection) s.select(null)
         return
       }
-      if (!s.model) return
-      if (e.key === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        s.setInspectorOpen(!s.inspectorOpen)
+      if (!s.model || s.mode === 'overview') return
+      if (e.key === ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault()
+        s.setPlaying(!s.playing)
         return
       }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'j' || e.key === 'k') {
+        // Through the rows of the log as shown — its tab and filter included.
         const sel = s.selection
-        const events = s.model.events
-        if (sel?.type === 'event') {
-          const i = events.findIndex((ev) => ev.seq === sel.seq)
-          const next = events[i + (e.key === 'ArrowDown' || e.key === 'j' ? 1 : -1)]
-          if (next) {
-            e.preventDefault()
-            s.select({ type: 'event', seq: next.seq })
-            s.setPlayhead(next.t)
-          }
-        } else if (events.length) {
-          s.select({ type: 'event', seq: events[0]!.seq })
+        const next = stepLog(s.logEvents, sel?.type === 'event' ? sel.seq : null, s.playhead, e.key === 'ArrowDown' || e.key === 'j' ? 1 : -1)
+        if (next) {
+          e.preventDefault()
+          s.select({ type: 'event', seq: next.seq }, { inspect: false })
+          s.setPlayhead(next.t)
         }
       }
     }

@@ -10,6 +10,10 @@ export function Band({
   meta,
   collapsedMeta,
   actions,
+  keepActions,
+  strip,
+  /** Neither collapsible nor maximizable — the only band on screen. */
+  fixed,
   layout,
   onToggle,
   onMaximize,
@@ -21,6 +25,11 @@ export function Band({
   /** Right-aligned summary shown while collapsed. */
   collapsedMeta?: ReactNode
   actions?: ReactNode
+  /** Keep `actions` in the header while collapsed (a transport, say). */
+  keepActions?: boolean
+  /** A thin strip at the foot of the band, shown in both states. */
+  strip?: ReactNode
+  fixed?: boolean
   layout: BandLayout
   onToggle: () => void
   onMaximize: () => void
@@ -37,9 +46,11 @@ export function Band({
       style={collapsed ? undefined : { flexGrow }}
     >
       <header className="band__header">
-        <button className="band__toggle" onClick={onToggle} aria-label={collapsed ? 'Expand' : 'Collapse'}>
-          {collapsed ? <ChevronRight /> : <ChevronDown />}
-        </button>
+        {!fixed && (
+          <button className="band__toggle" onClick={onToggle} aria-label={collapsed ? 'Expand' : 'Collapse'}>
+            {collapsed ? <ChevronRight /> : <ChevronDown />}
+          </button>
+        )}
         <span className="band__icon">{icon}</span>
         <span className="band__title">{title}</span>
         {collapsed ? (
@@ -48,18 +59,21 @@ export function Band({
           meta && <span className="band__meta mono">{meta}</span>
         )}
         <span className="band__spacer" />
-        {collapsed ? (
+        {collapsed && !keepActions ? (
           <span className="band__meta mono">{collapsedMeta}</span>
         ) : (
           <>
             {actions}
-            <button className="btn ghost small band__max" onClick={onMaximize} title={layout.maximized ? 'Restore' : 'Maximize'}>
-              {layout.maximized ? <Minimize2 /> : <Maximize2 />}
-            </button>
+            {!collapsed && !fixed && (
+              <button className="btn ghost small band__max" onClick={onMaximize} title={layout.maximized ? 'Restore' : 'Maximize'}>
+                {layout.maximized ? <Minimize2 /> : <Maximize2 />}
+              </button>
+            )}
           </>
         )}
       </header>
       {!collapsed && <div className="band__body">{children}</div>}
+      {strip && <div className="band__strip">{strip}</div>}
     </section>
   )
 }

@@ -107,7 +107,10 @@ export interface SessionModel {
   tracks: Map<string, Track>
   /** Message type → handler type, from the header's registry. */
   handlers: Map<string, { handler: string; kind: 'command' | 'read' | 'watch' }>
-  /** Errors: resultReceived / watchEmission events carrying an AsyncError. */
+  /**
+   * Errors: resultReceived / watchEmission events carrying an AsyncError — a
+   * flow's failure — and uncaughtError events, in seq order.
+   */
   errors: TraceEvent[]
   /** t of the last event. */
   endT: number
@@ -299,6 +302,10 @@ function applyEvent(model: SessionModel, event: TraceEvent): void {
     }
     case 'custom':
       break
+    case 'uncaughtError':
+      // No ViewModel, no flow: only the error list knows it.
+      model.errors.push(event)
+      break
     default:
       // Unknown kinds (a newer producer): kept in `events`, rendered generically.
       break
@@ -347,6 +354,39 @@ function newWatchFlow(event: WatchStartedEvent): Flow {
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────
+
+/**
+ * The events that describe what is alive at the end of the model: for each
+ * ViewModel not disposed, its creation and its last state; for each flow
+ * still open — requested, in flight, or a live watch — its events so far,
+ * a watch keeping only its last emission. Real events, re-timed to `t = 0`
+ * and in seq order: what a view restarting mid-session needs, so instances,
+ * their state, and live watches do not vanish until their next event.
+ */
+export function aliveEvents(model: SessionModel): TraceEvent[] {
+  const kept = new Map<number, TraceEvent>()
+  for (const track of model.tracks.values()) {
+    if (track.disposedAt !== undefined) continue
+    let created: TraceEvent | undefined
+    let lastState: TraceEvent | undefined
+    for (const e of track.events) {
+      if (e.kind === 'viewModelCreated') created = e
+      else if (e.kind === 'stateChanged') lastState = e
+    }
+    if (created) kept.set(created.seq, created)
+    if (lastState) kept.set(lastState.seq, lastState)
+  }
+  for (const flow of model.flows.values()) {
+    if (flow.status !== 'requested' && flow.status !== 'inflight' && flow.status !== 'active') continue
+    let lastEmission: TraceEvent | undefined
+    for (const e of flow.events) {
+      if (e.kind === 'watchEmission') lastEmission = e
+      else kept.set(e.seq, e)
+    }
+    if (lastEmission) kept.set(lastEmission.seq, lastEmission)
+  }
+  return [...kept.values()].sort((a, b) => a.seq - b.seq).map((e) => ({ ...e, t: 0 }))
+}
 
 /** The flow an event belongs to, if any. */
 export function flowOfEvent(model: SessionModel, event: TraceEvent): Flow | undefined {

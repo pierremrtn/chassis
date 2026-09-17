@@ -114,12 +114,23 @@ export function summarize(v: ValueLike, max = MAX_INLINE): string {
   return n === 0 ? type : `${type} · ${n} ${n === 1 ? 'field' : 'fields'}`
 }
 
-/** A one-line description of an error value: `StateError: Bad state: ...`. */
+/**
+ * The message of an error value: the first line of its `toString()` (`$repr`)
+ * — a FlutterError carries its whole diagnostic there — or '' when it has none.
+ */
+export function errorMessage(err: ValueLike): string {
+  const o = asObject(err)
+  const repr = o && typeof o.$repr === 'string' ? o.$repr : ''
+  const nl = repr.indexOf('\n')
+  return (nl === -1 ? repr : repr.slice(0, nl)).trim()
+}
+
+/** A one-line description of an error value: `StateError · Bad state: ...`. */
 export function describeError(err: ValueLike): string {
   const o = asObject(err)
   if (o) {
-    const repr = typeof o.$repr === 'string' ? o.$repr : ''
-    return repr ? `${typeOf(o)} · ${repr}` : typeOf(o)
+    const message = errorMessage(o)
+    return message ? `${typeOf(o)} · ${message}` : typeOf(o)
   }
   return summarize(err)
 }

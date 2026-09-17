@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { parseTrace } from '../trace/parse'
 import { changedFields, diffValues } from './diff'
 import { buildGraph, layoutGraph, vmNodeId, msgNodeId, handlerNodeId, LAYER_OF } from './graph'
-import { applyEvents, buildSession, createSession, previousState, tracksOf } from './session'
+import { describeEvent, payloadOf } from './describe'
+import { aliveEvents, applyEvents, buildSession, createSession, previousState, tracksOf } from './session'
 
 const fixturePath = resolve(__dirname, '../../../chassis_telemetry/test/fixtures/sample.chassis-trace.json')
 const parsed = parseTrace(readFileSync(fixturePath, 'utf8'))
@@ -53,11 +54,29 @@ describe('session model', () => {
   })
 
   it('collects errors and reconstructs previous states', () => {
-    expect(model.errors).toHaveLength(2)
+    // Two failed results, then the two uncaught errors — no ViewModel, no flow.
+    expect(model.errors.map((e) => e.seq)).toEqual([70, 82, 89, 90])
+    const uncaught = model.errors.filter((e) => e.kind === 'uncaughtError')
+    expect(uncaught.map((e) => (e.kind === 'uncaughtError' ? e.source : ''))).toEqual(['framework', 'isolate'])
+    expect(uncaught.every((e) => !('vm' in e) && !('dispatchId' in e))).toBe(true)
     const change = model.events.find((e) => e.kind === 'stateChanged')!
     const prev = previousState(model, change)
     expect(prev).toBeDefined()
     expect(prev!.seq).toBeLessThan(change.seq)
+  })
+
+  it('describes an uncaught error like the query layer: type, then message · context', () => {
+    const event = model.events.find((e) => e.kind === 'uncaughtError')!
+    const d = describeEvent(model, event)
+    expect(d.kindClass).toBe('k-error')
+    expect(d.isError).toBe(true)
+    expect(d.subject).toBe('FlutterError')
+    expect(d.detail).toBe('A JournalViewModel was used after being disposed. · building JournalScreen(dirty)')
+    expect(d.owner).toBe('')
+    expect(d.flowId).toBeNull()
+    const payload = payloadOf(event)!
+    expect(payload.label).toBe('FlutterError')
+    expect(Object.keys(payload.value as object)).toEqual(['$type', 'source', 'fatal', 'library', 'context', 'error', 'stackTrace'])
   })
 
   it('applies live batches incrementally and ignores duplicates', () => {
@@ -186,5 +205,46 @@ describe('diff', () => {
     expect(diffValues({ $type: 'Color', $repr: 'red' }, { $type: 'Color', $repr: 'red' }).changes.size).toBe(0)
     expect(diffValues({ $type: 'Color', $repr: 'red' }, { $type: 'Color', $repr: 'blue' }).changes.size).toBe(1)
     expect(diffValues(1, '1').changes.get('')).toBe('changed')
+  })
+})
+
+describe('aliveEvents', () => {
+  // A view restarting mid-session: everything alive at the cut must survive
+  // it, and what follows must still attach to its flows.
+  const cut = Math.floor(parsed.events.length / 2)
+  const before = buildSession(parsed.session, parsed.events.slice(0, cut))
+  const alive = aliveEvents(before)
+  const restarted = buildSession(parsed.session, alive)
+
+  it('re-times real events to t = 0, in seq order', () => {
+    expect(alive.length).toBeGreaterThan(0)
+    expect(alive.every((e) => e.t === 0)).toBe(true)
+    expect(alive.map((e) => e.seq)).toEqual([...alive.map((e) => e.seq)].sort((a, b) => a - b))
+    const seqs = new Set(parsed.events.map((e) => e.seq))
+    expect(alive.every((e) => seqs.has(e.seq))).toBe(true)
+  })
+
+  it('keeps the live instances with their last state, and drops the disposed ones', () => {
+    const living = tracksOf(before).filter((t) => t.disposedAt === undefined)
+    expect(living.length).toBeGreaterThan(0)
+    expect(tracksOf(restarted).map((t) => t.key).sort()).toEqual(living.map((t) => t.key).sort())
+    for (const track of living) {
+      const restartedTrack = restarted.tracks.get(track.key)!
+      expect(restartedTrack.states.at(-1)?.value).toEqual(track.states.at(-1)?.value)
+      expect(restartedTrack.createdAt).toBe(0)
+    }
+  })
+
+  it('keeps the open flows, so the events after the cut still attach', () => {
+    const open = [...before.flows.values()].filter((f) => f.status === 'active' || f.status === 'inflight' || f.status === 'requested')
+    expect(open.length).toBeGreaterThan(0)
+    expect([...restarted.flows.keys()].sort()).toEqual(open.map((f) => f.id).sort())
+    const rest = parsed.events.slice(cut)
+    applyEvents(restarted, rest)
+    for (const e of rest) {
+      if ('dispatchId' in e && e.dispatchId !== undefined && open.some((f) => f.id === e.dispatchId)) {
+        expect(restarted.flows.get(e.dispatchId)!.events).toContain(e)
+      }
+    }
   })
 })

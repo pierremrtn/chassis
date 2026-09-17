@@ -1,67 +1,63 @@
-import { Copy, Crosshair, Filter, PanelRightClose, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, Crosshair, Filter, X } from 'lucide-react'
 import { useMemo } from 'react'
 
 import { chainLabel, describeEvent, payloadOf } from '../../model/describe'
 import { diffValues, changedFields } from '../../model/diff'
-import { buildGraph, msgNodeId, vmNodeId, medianDuration, type Graph } from '../../model/graph'
-import { median, previousState, type Flow, type SessionModel, type Track } from '../../model/session'
-import { useStore } from '../../store/store'
-import { formatClock, formatCount, formatDuration } from '../../trace/time'
+import { buildGraph, msgNodeId, staticMapFor, vmNodeId, type Graph } from '../../model/graph'
+import { previousState, stateAt, type Flow, type SessionModel, type Track } from '../../model/session'
+import { useStore, type Selection } from '../../store/store'
+import { formatClock, formatDuration } from '../../trace/time'
+import { expandReprs } from '../../trace/repr'
 import type { TraceEvent, Value } from '../../trace/types.gen'
 import { toJsonText } from '../../trace/value'
 import { ValueTree } from './ValueTree'
 import './inspector.css'
 
-export function Inspector() {
+/** The panel for one selection — the workspace passes the last one while the panel slides shut. */
+export function Inspector({ selection }: { selection: Selection }) {
   const model = useStore((s) => s.model)!
   const version = useStore((s) => s.modelVersion)
-  const selection = useStore((s) => s.selection)
   const select = useStore((s) => s.select)
-  const setInspectorOpen = useStore((s) => s.setInspectorOpen)
+  const canBack = useStore((s) => s.historyAt > 0)
+  const canForward = useStore((s) => s.historyAt < s.history.length - 1)
+  const historyBack = useStore((s) => s.historyBack)
+  const historyForward = useStore((s) => s.historyForward)
   const staticMap = useStore((s) => s.staticMap)
-  const graph = useMemo(() => buildGraph(model, staticMap), [model, version, staticMap])
+  const graph = useMemo(() => buildGraph(model, staticMapFor(model, staticMap)), [model, version, staticMap])
 
-  let where = ''
   let body: React.ReactNode
-  if (!selection) {
-    body = <SessionSummary model={model} />
-  } else if (selection.type === 'event') {
+  if (selection.type === 'event') {
     const event = model.events.find((e) => e.seq === selection.seq)
-    where = 'Events'
     body = event ? <EventInspector model={model} event={event} graph={graph} /> : <Missing />
   } else if (selection.type === 'flow') {
     const flow = model.flows.get(selection.id)
-    where = 'Timeline'
     body = flow ? <EventInspector model={model} event={keyEventOf(flow)} graph={graph} /> : <Missing />
   } else if (selection.type === 'vm') {
     const track = model.tracks.get(selection.key)
-    where = 'Timeline'
     body = track ? <VmInspector model={model} track={track} graph={graph} /> : <Missing />
   } else {
-    where = 'Map'
     body = <NodeInspector model={model} graph={graph} id={selection.id} />
   }
 
   return (
     <div className="inspector">
       <header className="inspector__header">
-        <span className="sectionTitle">Inspector</span>
-        {where && (
-          <span className="muted">
-            selected in <span className="pill">{where}</span>
-          </span>
-        )}
-        <span className="band__spacer" />
-        {selection && (
-          <button className="btn ghost small" onClick={() => select(null)}>
-            esc to clear <X />
+        <span className="inspector__nav">
+          <button className="btn ghost small" disabled={!canBack} onClick={historyBack} title="Back to the previous selection" aria-label="Back">
+            <ArrowLeft />
           </button>
-        )}
-        <button className="btn ghost small" onClick={() => setInspectorOpen(false)} title="Close the inspector (i)" aria-label="Close the inspector">
-          <PanelRightClose />
+          <button className="btn ghost small" disabled={!canForward} onClick={historyForward} title="Forward" aria-label="Forward">
+            <ArrowRight />
+          </button>
+        </span>
+        <span className="band__spacer" />
+        <button className="btn ghost small" onClick={() => select(null)} title="Close (esc)" aria-label="Close">
+          <X />
         </button>
       </header>
-      <div className="inspector__body">{body}</div>
+      <div className="inspector__body">
+        {body}
+      </div>
     </div>
   )
 }
@@ -72,59 +68,6 @@ function Missing() {
 
 function keyEventOf(flow: Flow): TraceEvent {
   return flow.events.find((e) => e.kind === 'resultReceived') ?? flow.events[flow.events.length - 1]!
-}
-
-// ── Session (nothing selected) ───────────────────────────────────────────
-
-function SessionSummary({ model }: { model: SessionModel }) {
-  const s = model.session
-  const flows = [...model.flows.values()]
-  const durations = flows.map((f) => f.durationUs).filter((d): d is number => d !== undefined && d >= 0)
-  return (
-    <div className="inspector__section">
-      <div className="sectionTitle">Session</div>
-      <h2 className="mono inspector__title">{s.app ?? model.id}</h2>
-      <div className="mono muted">
-        {[s.environment, s.device ?? s.platform, s.recorder].filter(Boolean).join(' · ')}
-      </div>
-      <div className="tiles">
-        <Tile value={formatCount(model.events.length)} label="events" />
-        <Tile value={formatCount(flows.length)} label="flows" />
-        <Tile value={String(model.tracks.size)} label="ViewModels" />
-        <Tile value={String(model.errors.length)} label={model.errors.length === 1 ? 'error' : 'errors'} tone={model.errors.length ? 'error' : undefined} />
-        <Tile value={formatClock(model.endT).slice(0, 8)} label="recorded" />
-        <Tile value={durations.length ? formatDuration(median(durations)!) : '—'} label="median duration" />
-      </div>
-      <p className="muted">
-        Select an event in the log, a span on the timeline, or a node on the map. <span className="kbd">↑</span>{' '}
-        <span className="kbd">↓</span> step events, <span className="kbd">esc</span> clears.
-      </p>
-      {s.handlers.length > 0 && (
-        <>
-          <div className="sectionTitle" style={{ marginTop: 14 }}>
-            Handlers · {s.handlers.length}
-          </div>
-          <ul className="plainList mono">
-            {s.handlers.map((h) => (
-              <li key={h.message}>
-                <span className={`swatch k-${h.kind === 'command' ? 'command' : h.kind}`} /> {h.message}{' '}
-                <span className="muted">→</span> <span className="k-handler">{h.handler}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </div>
-  )
-}
-
-function Tile({ value, label, tone }: { value: string; label: string; tone?: 'error' | 'accent' }) {
-  return (
-    <div className="tile">
-      <div className={`tile__value mono${tone === 'error' ? ' k-error' : tone === 'accent' ? ' k-read' : ''}`}>{value}</div>
-      <div className="tile__label">{label}</div>
-    </div>
-  )
 }
 
 // ── Event ───────────────────────────────────────────────────────────────
@@ -138,7 +81,9 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
   const flow = d.flow
   const payload = payloadOf(event)
   const prev = event.kind === 'stateChanged' ? previousState(model, event) : undefined
-  const diff = prev ? diffValues(prev.value, (event as { next: Value }).next) : undefined
+  const prevValue = prev ? expandReprs(prev.value) : undefined
+  const nextValue = event.kind === 'stateChanged' ? expandReprs(event.next) : undefined
+  const diff = prev ? diffValues(prevValue, nextValue) : undefined
   const changed = diff ? changedFields(diff) : []
   const headline = `${event.kind}${d.flowId !== null ? ` #${d.flowId}` : ''}`
   const metaChips: string[] = []
@@ -161,6 +106,10 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
     if (event.buffered) metaChips.push('buffered')
   } else if (event.kind === 'stateChanged') {
     metaChips.push(`${changed.length} ${changed.length === 1 ? 'field' : 'fields'} changed`)
+  } else if (event.kind === 'uncaughtError') {
+    metaChips.push(event.source, event.fatal ? 'fatal' : 'non-fatal')
+    if (event.library) metaChips.push(event.library)
+    if (event.coalesced > 0) metaChips.push(`+${event.coalesced} identical`)
   }
   const mapTarget =
     flow ? msgNodeId(flow.messageType) : 'vm' in event && event.vm ? vmNodeId(event.vm.type) : null
@@ -175,7 +124,7 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
         <div className="mono muted inspector__meta">
           <span>{formatClock(event.t)}</span>
           {metaChips.map((c) => (
-            <span key={c} className={c.startsWith('invalidation none') ? 'k-success' : ''}>
+            <span key={c} className={c.startsWith('invalidation none') ? 'k-success' : c === 'fatal' ? 'k-error' : ''}>
               {c}
             </span>
           ))}
@@ -191,7 +140,15 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
             ) : null}
           </div>
         )}
+        {event.kind === 'uncaughtError' && event.context && <div className="mono muted">{event.context}</div>}
       </div>
+
+      {flow && (
+        <div className="inspector__section">
+          <div className="sectionTitle">Causal chain</div>
+          <Chain model={model} flow={flow} current={event} />
+        </div>
+      )}
 
       {event.kind === 'stateChanged' && diff && prev ? (
         <div className="inspector__section">
@@ -201,11 +158,11 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
           <div className="diffCols">
             <div>
               <div className="diffCols__title k-error">before · {formatClock(prev.t)}</div>
-              <ValueTree value={prev.value} label={event.stateType} diff={diff} side="before" />
+              <ValueTree value={prevValue} label={event.stateType} diff={diff} side="before" />
             </div>
             <div>
               <div className="diffCols__title k-success">after</div>
-              <ValueTree value={event.next} label={event.stateType} diff={diff} side="after" />
+              <ValueTree value={nextValue} label={event.stateType} diff={diff} side="after" />
             </div>
           </div>
         </div>
@@ -218,13 +175,6 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
             <ValueTree value={payload.value as Value} expandDepth={3} />
           </div>
         )
-      )}
-
-      {flow && (
-        <div className="inspector__section">
-          <div className="sectionTitle">Causal chain</div>
-          <Chain model={model} flow={flow} current={event} />
-        </div>
       )}
 
       <div className="inspector__actions">
@@ -272,7 +222,7 @@ function Chain({ model, flow, current }: { model: SessionModel; flow: Flow; curr
   return (
     <ol className="chain">
       {events.map((e, i) => {
-        const { title, detail } = chainLabel(model, e)
+        const { subject, detail } = chainLabel(model, e)
         const isCurrent = e.seq === current.seq
         const d = describeEvent(model, e)
         const colorClass = e.kind === 'policyOutcome' ? 'k-policy' : d.isError ? 'k-error' : e.kind === 'resultReceived' ? 'k-success' : e.kind === 'watchEmission' ? 'k-watch' : d.kindClass
@@ -287,8 +237,10 @@ function Chain({ model, flow, current }: { model: SessionModel; flow: Flow; curr
             >
               <span className={`chain__dot ${colorClass}`} />
               <span className="chain__text">
-                <span className={`mono ${colorClass}`}>{title}</span>
+                <span className={`mono chain__subject ${colorClass}`}>{subject}</span>
                 <span className="mono muted chain__detail">
+                  <span className={colorClass}>{e.kind}</span>
+                  {' · '}
                   {formatClock(e.t).slice(3)}
                   {i > 0 ? ` · +${formatDuration(e.t - events[i - 1]!.t)}` : ''}
                   {detail ? ` · ${detail}` : ''}
@@ -306,13 +258,60 @@ function Chain({ model, flow, current }: { model: SessionModel; flow: Flow; curr
   )
 }
 
+// ── ViewModel state ─────────────────────────────────────────────────────
+
+/** An instance's state at time `t`, shown as a payload; `instance` links to the instance. */
+function StateSection({ track, t, instance }: { track: Track; t: number; instance?: boolean }) {
+  const select = useStore((s) => s.select)
+  const showToast = useStore((s) => s.showToast)
+  // Before the instance's first state (a recording opens at t = 0), its
+  // initial state stands in — the instance was chosen, it has a state.
+  const snap = stateAt(track, t) ?? track.states[0]
+  if (!snap) return <div className="inspector__section muted">No state recorded for this instance.</div>
+  const latest = snap === track.states[track.states.length - 1]
+  const when = snap.t > t ? `initial · ${formatClock(snap.t)}` : latest ? 'latest' : `at ${formatClock(snap.t)}`
+  return (
+    <div className="inspector__section">
+      <div className="sectionTitle">
+        State <span className="mono k-success">{snap.stateType}</span>
+        <span className="band__spacer" />
+        {instance && (
+          <button className="mono inspector__link" onClick={() => select({ type: 'vm', key: track.key })} title="Open this instance">
+            #{track.vm.id}
+          </button>
+        )}
+        <span className="mono muted inspector__when">{when}</span>
+        <button
+          className="btn ghost small"
+          title="Copy the state as JSON"
+          aria-label="Copy state"
+          onClick={() => {
+            void navigator.clipboard.writeText(toJsonText(snap.value)).then(() => showToast('State copied'))
+          }}
+        >
+          <Copy />
+        </button>
+      </div>
+      <ValueTree value={snap.value} label={snap.stateType} expandDepth={3} />
+    </div>
+  )
+}
+
+/**
+ * The instance to show for a ViewModel type at time `t`: one alive then, else
+ * the last one created by then, else the first one (before anything existed).
+ */
+function instanceAt(instances: Track[], t: number): Track | undefined {
+  const bornBy = instances.filter((tr) => (tr.createdAt ?? 0) <= t)
+  const alive = bornBy.filter((tr) => tr.disposedAt === undefined || tr.disposedAt > t)
+  return alive[alive.length - 1] ?? bornBy[bornBy.length - 1] ?? instances[0]
+}
+
 // ── ViewModel instance ──────────────────────────────────────────────────
 
 function VmInspector({ model, track, graph }: { model: SessionModel; track: Track; graph: Graph }) {
-  const setFilters = useStore((s) => s.setFilters)
-  const filters = useStore((s) => s.filters)
   const focusMapNode = useStore((s) => s.focusMapNode)
-  const latest = track.states[track.states.length - 1]
+  const playhead = useStore((s) => s.playhead)
   const node = graph.nodes.get(vmNodeId(track.vm.type))
   const messages = new Map<string, { count: number; kind: Flow['kind']; errors: number }>()
   for (const f of track.flows) {
@@ -321,9 +320,6 @@ function VmInspector({ model, track, graph }: { model: SessionModel; track: Trac
     if (f.error) m.errors++
     messages.set(f.messageType, m)
   }
-  const med = median(track.stats.durations)
-  const filtered = filters.vmKey === track.key
-  void model
   return (
     <>
       <div className="inspector__section">
@@ -338,63 +334,52 @@ function VmInspector({ model, track, graph }: { model: SessionModel; track: Trac
           {track.disposedAt !== undefined ? ` · disposed ${formatClock(track.disposedAt)}` : ' · alive'}
         </div>
       </div>
-      {latest && (
-        <div className="inspector__section">
-          <div className="sectionTitle">
-            State {track.disposedAt === undefined ? 'now' : 'at disposal'} <span className="mono k-success">{latest.stateType}</span>
-          </div>
-          <ValueTree value={latest.value} label={latest.stateType} expandDepth={2} />
-        </div>
-      )}
+      <StateSection track={track} t={playhead ?? model.endT} />
       <div className="inspector__section">
         <div className="sectionTitle">Dispatched messages · {messages.size}</div>
         <ul className="msgList">
-          {[...messages.entries()].map(([type, m]) => {
-            const edge = graph.edges.get(`${vmNodeId(track.vm.type)}→${msgNodeId(type)}`)
-            return (
-              <li key={type} className="msgList__item">
-                <span className={`swatch k-${m.kind === 'command' ? 'command' : m.kind}`} />
-                <span className="mono">{type}</span>
-                <span className="mono muted">
-                  ×{m.count}
-                  {m.errors ? <span className="k-error"> · {m.errors} err</span> : null}
-                </span>
-                <span className={`mono prov prov-${edge?.provenance ?? 'confirmed'}`}>{edge?.provenance ?? 'confirmed'}</span>
-              </li>
-            )
-          })}
+          {[...messages.entries()].map(([type, m]) => (
+            <li key={type} className="msgList__item">
+              <span className={`swatch k-${m.kind === 'command' ? 'command' : m.kind}`} />
+              <span className="mono">{type}</span>
+              <span className="mono muted">
+                ×{m.count}
+                {m.errors ? <span className="k-error"> · {m.errors} err</span> : null}
+              </span>
+            </li>
+          ))}
         </ul>
       </div>
-      <div className="tiles">
-        <Tile value={String(track.stats.dispatches)} label="dispatches" />
-        <Tile value={String(track.stats.errors)} label={track.stats.errors === 1 ? 'error' : 'errors'} tone={track.stats.errors ? 'error' : undefined} />
-        <Tile value={med !== undefined ? formatDuration(med) : '—'} label="median duration" />
-        <Tile value={String(track.stats.watches)} label={track.stats.watches === 1 ? 'watch stream' : 'watch streams'} tone="accent" />
-      </div>
-      <div className="inspector__actions">
-        <button className={`btn${filtered ? '' : ' primary'}`} onClick={() => setFilters({ vmKey: filtered ? null : track.key })}>
-          <Filter /> {filtered ? 'Release timeline filter' : 'Filter timeline to this'}
-        </button>
-        {node && (
-          <button className="btn" onClick={() => focusMapNode(node.id)}>
+      {node && (
+        <div className="inspector__actions">
+          <button className="btn primary" onClick={() => focusMapNode(node.id)}>
             <Crosshair /> Show on map
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </>
   )
 }
 
 // ── Map node ─────────────────────────────────────────────────────────────
 
+/** Provenance in the legend's words; a dependency has nothing to observe. */
+function provenanceLabel(e: { kind: string; provenance: string }): string {
+  if (e.kind === 'dependsOn' || e.kind === 'implementedBy') return ''
+  return e.provenance === 'confirmed' ? 'observed' : e.provenance === 'inferred' ? 'not observed' : 'not declared'
+}
+
 function NodeInspector({ model, graph, id }: { model: SessionModel; graph: Graph; id: string }) {
   const setFilters = useStore((s) => s.setFilters)
+  const subject = useStore((s) => s.filters.subject)
   const select = useStore((s) => s.select)
   const setPlayhead = useStore((s) => s.setPlayhead)
+  const playhead = useStore((s) => s.playhead)
+  // The overview reads the architecture: declaration and wiring, nothing
+  // from the session's timeline.
+  const overview = useStore((s) => s.mode === 'overview')
   const node = graph.nodes.get(id)
   if (!node) return <Missing />
-  const stats = graph.stats.get(id)
-  const med = medianDuration(stats)
   const out = [...graph.edges.values()].filter((e) => e.from === id)
   const inn = [...graph.edges.values()].filter((e) => e.to === id)
   const kindLabel: Record<string, string> = {
@@ -406,11 +391,33 @@ function NodeInspector({ model, graph, id }: { model: SessionModel; graph: Graph
     port: 'Repository port',
     implementation: 'Implementation',
   }
+  // What the edges mean, seen from this node.
+  const inTitle: Record<string, string> = {
+    command: 'Dispatched by',
+    readQuery: 'Dispatched by',
+    watchQuery: 'Watched by',
+    handler: 'Handles',
+    port: 'Used by',
+    implementation: 'Used by',
+  }
+  const outTitle: Record<string, string> = {
+    viewModel: 'Messages',
+    command: 'Handler',
+    readQuery: 'Handler',
+    watchQuery: 'Handler',
+    handler: 'Dependencies',
+    port: 'Implementations',
+  }
   const flows = [...model.flows.values()]
     .filter((f) => (node.kind === 'viewModel' ? f.vm.type === node.name : node.kind === 'handler' ? f.handler === node.name : f.messageType === node.name))
     .slice(-8)
     .reverse()
+  // A ViewModel type is a set of instances: the one alive at the playhead
+  // stands for it — its state, with a link to the instance when there are
+  // several. The flow list is for the other kinds.
   const instances = node.kind === 'viewModel' ? [...model.tracks.values()].filter((t) => t.vm.type === node.name) : []
+  const t = playhead ?? model.endT
+  const instance = node.kind === 'viewModel' ? instanceAt(instances, t) : undefined
   return (
     <>
       <div className="inspector__section">
@@ -446,52 +453,40 @@ function NodeInspector({ model, graph, id }: { model: SessionModel; graph: Graph
           )}
         </div>
       )}
-      {stats && (
-        <div className="tiles">
-          <Tile value={String(stats.dispatches)} label="dispatches" />
-          <Tile value={String(stats.errors)} label={stats.errors === 1 ? 'error' : 'errors'} tone={stats.errors ? 'error' : undefined} />
-          <Tile value={med !== undefined ? formatDuration(med) : '—'} label="median duration" />
-          <Tile value={String(stats.watches)} label="watch streams" tone="accent" />
-        </div>
-      )}
-      {instances.length > 0 && (
+      {instance && !overview && <StateSection track={instance} t={t} instance={instances.length > 1} />}
+      {inn.length > 0 && (
         <div className="inspector__section">
-          <div className="sectionTitle">Instances · {instances.length}</div>
-          <ul className="msgList">
-            {instances.map((t) => (
-              <li key={t.key} className="msgList__item clickable" onClick={() => select({ type: 'vm', key: t.key })}>
-                <span className="swatch k-vm" />
-                <span className="mono">#{t.vm.id}</span>
-                <span className="mono muted">
-                  {t.disposedAt === undefined ? 'alive' : `disposed ${formatClock(t.disposedAt).slice(3)}`} · {t.stats.dispatches} dispatches
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {(out.length > 0 || inn.length > 0) && (
-        <div className="inspector__section">
-          <div className="sectionTitle">Edges · {out.length + inn.length}</div>
+          <div className="sectionTitle">
+            {inTitle[node.kind]} · {inn.length}
+          </div>
           <ul className="msgList">
             {inn.map((e) => (
               <li key={e.id} className="msgList__item clickable" onClick={() => select({ type: 'node', id: e.from })}>
-                <span className="mono muted">←</span>
+                <span className={`swatch k-${graph.nodes.get(e.from)?.kind ?? 'custom'}`} />
                 <span className="mono">{graph.nodes.get(e.from)?.name}</span>
-                <span className={`mono prov prov-${e.provenance}`}>{e.provenance}</span>
-              </li>
-            ))}
-            {out.map((e) => (
-              <li key={e.id} className="msgList__item clickable" onClick={() => select({ type: 'node', id: e.to })}>
-                <span className="mono muted">→</span>
-                <span className="mono">{graph.nodes.get(e.to)?.name}</span>
-                <span className={`mono prov prov-${e.provenance}`}>{e.provenance}</span>
+                <span className={`mono prov prov-${e.provenance}`}>{provenanceLabel(e)}</span>
               </li>
             ))}
           </ul>
         </div>
       )}
-      {flows.length > 0 && (
+      {out.length > 0 && (
+        <div className="inspector__section">
+          <div className="sectionTitle">
+            {outTitle[node.kind]} · {out.length}
+          </div>
+          <ul className="msgList">
+            {out.map((e) => (
+              <li key={e.id} className="msgList__item clickable" onClick={() => select({ type: 'node', id: e.to })}>
+                <span className={`swatch k-${graph.nodes.get(e.to)?.kind ?? 'custom'}`} />
+                <span className="mono">{graph.nodes.get(e.to)?.name}</span>
+                <span className={`mono prov prov-${e.provenance}`}>{provenanceLabel(e)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {flows.length > 0 && node.kind !== 'viewModel' && !overview && (
         <div className="inspector__section">
           <div className="sectionTitle">Recent flows</div>
           <ul className="msgList">
@@ -517,16 +512,19 @@ function NodeInspector({ model, graph, id }: { model: SessionModel; graph: Graph
           </ul>
         </div>
       )}
-      <div className="inspector__actions">
-        <button
-          className="btn primary"
-          onClick={() => {
-            setFilters({ search: node.name, eventsTab: 'log' })
-          }}
-        >
-          <Filter /> Filter events to this
-        </button>
-      </div>
+      {!overview && (
+        <div className="inspector__actions">
+          {subject === node.name ? (
+          <button className="btn" onClick={() => setFilters({ subject: null })}>
+            <X /> Show all events
+          </button>
+        ) : (
+          <button className="btn primary" onClick={() => setFilters({ subject: node.name, eventsTab: 'log' })}>
+            <Filter /> Filter events to this
+          </button>
+        )}
+        </div>
+      )}
     </>
   )
 }

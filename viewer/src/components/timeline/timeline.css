@@ -25,7 +25,8 @@
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
+  line-height: 1.25;
   padding: 0 14px;
   text-align: left;
   border-bottom: 1px solid var(--border);
@@ -46,10 +47,6 @@
   text-overflow: ellipsis;
   max-width: 100%;
 }
-.timeline__label-sub {
-  font-size: var(--fs-small);
-  white-space: nowrap;
-}
 .timeline__none {
   padding: 14px;
 }
@@ -65,4 +62,72 @@
   line-height: 1.5;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   max-width: 360px;
+}
+/* The foot of the band: the whole session on top, the transport under it —
+   timecode left, buttons centered, speed right, as in a video editor. */
+.timeline__foot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.timeline__stripPlot {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  margin: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg);
+}
+.timeline__stripPlot canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+}
+.timeline__transport {
+  flex: none;
+  height: 32px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 10px;
+  background: var(--bg-band);
+}
+.timeline__clock {
+  justify-self: start;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.timeline__buttons {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.timeline__buttons button {
+  width: 28px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-2);
+  border-radius: 4px;
+}
+.timeline__buttons button:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.timeline__buttons button.play {
+  color: var(--fg);
+}
+.timeline__buttons svg {
+  width: 13px;
+  height: 13px;
+}
+.timeline__right {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }

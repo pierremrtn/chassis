@@ -18,57 +18,6 @@
   position: relative;
 }
 
-/* Rail */
-.rail {
-  width: var(--rail-w);
-  flex: none;
-  background: var(--bg-band);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 8px 0;
-  gap: 6px;
-}
-.rail__logo {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  border: 1px solid var(--accent);
-  color: var(--accent);
-  display: grid;
-  place-items: center;
-  margin-bottom: 10px;
-}
-.rail__gap {
-  height: 10px;
-  flex: none;
-}
-.rail__btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  color: var(--fg-3);
-  display: grid;
-  place-items: center;
-}
-.rail__btn svg {
-  width: 17px;
-  height: 17px;
-}
-.rail__btn:hover {
-  background: var(--bg-hover);
-  color: var(--fg);
-}
-.rail__btn.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.rail__btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
 /* Top bar */
 .topbar {
   height: var(--topbar-h);
@@ -83,9 +32,30 @@
 .topbar__app {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  height: 30px;
+  padding: 0 8px 0 4px;
+  margin-left: -4px;
+  border-radius: var(--radius);
   font-size: 13px;
   min-width: 120px;
+}
+.topbar__app:hover {
+  background: var(--bg-hover);
+}
+.topbar__logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.topbar__logo svg {
+  width: 15px;
+  height: 15px;
 }
 .topbar__dot {
   color: var(--fg-4);
@@ -136,41 +106,6 @@
   color: var(--fg);
 }
 
-.search {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 28px;
-  width: 280px;
-  min-width: 150px;
-  flex: 0 1 auto;
-  padding: 0 8px 0 9px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
-  color: var(--fg-3);
-}
-.search:focus-within {
-  border-color: var(--accent);
-}
-.search svg {
-  width: 13px;
-  height: 13px;
-  flex: none;
-}
-.search input {
-  flex: 1;
-  min-width: 0;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: var(--fg);
-  font-size: var(--fs);
-}
-.search input::placeholder {
-  color: var(--fg-3);
-}
-
 .dropOverlay {
   position: absolute;
   inset: 0;
@@ -186,4 +121,24 @@
   padding: 28px 40px;
   font-size: 14px;
   background: var(--bg-panel);
+}
+
+/* The recorder: a blinking dot while recording, a still square once stopped. */
+.topbar__rec {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: rec-blink 1.2s steps(1) infinite;
+}
+@keyframes rec-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.topbar__stopped {
+  width: 9px;
+  height: 9px;
+  vertical-align: -1px;
+  margin-right: 2px;
 }

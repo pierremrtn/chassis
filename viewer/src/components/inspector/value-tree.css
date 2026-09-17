@@ -16,6 +16,12 @@
   white-space: nowrap;
   overflow: hidden;
 }
+/* Leaves wrap: a long string or an unreadable toString stays fully visible. */
+.vtree__row.static {
+  white-space: normal;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
 button.vtree__row:hover {
   background: var(--bg-hover);
 }
@@ -62,6 +68,19 @@ button.vtree__row:hover {
 .v-redacted {
   color: var(--fg-3);
   font-style: italic;
+}
+/* A multi-line string (a stack trace): its own block, every line kept. */
+.v-block {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border-left: 2px solid var(--border-strong);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Diff highlights */

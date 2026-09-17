@@ -1,6 +1,6 @@
 // Human descriptions of events for tables, tooltips, and the inspector.
-import type { TraceEvent } from '../trace/types.gen'
-import { describeError, errorOf, isAsyncError, summarize } from '../trace/value'
+import type { TraceEvent, Value } from '../trace/types.gen'
+import { describeError, errorMessage, errorOf, isAsyncError, summarize, typeOf } from '../trace/value'
 import { changedFields, diffValues } from './diff'
 import { flowOfEvent, previousState, vmKey, type Flow, type SessionModel } from './session'
 
@@ -124,12 +124,23 @@ export function describeEvent(model: SessionModel, event: TraceEvent): EventDesc
       const keys = Object.keys(event.data)
       return { ...base, kindClass: 'k-custom', subject: event.name, detail: keys.slice(0, 3).join(', ') }
     }
+    case 'uncaughtError':
+      // The error type is the subject; its message, then where the framework
+      // caught it, the detail. The source (framework, isolate, manual) is for
+      // the inspector.
+      return {
+        ...base,
+        kindClass: 'k-error',
+        subject: typeOf(event.error),
+        detail: [errorMessage(event.error), event.context ?? ''].filter(Boolean).join(' · '),
+        isError: true,
+      }
     default:
       return { ...base, kindClass: 'k-custom', subject: (event as { kind: string }).kind, detail: '' }
   }
 }
 
-/** The text a search box matches against: everything a row shows, plus the flow's names. */
+/** The text the subject filter matches against: everything a row shows, plus the flow's names. */
 export function searchTextOf(event: TraceEvent, d: EventDescription): string {
   return [event.kind, d.subject, d.detail, d.owner, d.flow?.messageType ?? '', d.flow?.handler ?? '', d.flowId !== null ? `#${d.flowId}` : '']
     .join(' ')
@@ -156,17 +167,32 @@ export function payloadOf(event: TraceEvent): { label: string; value: unknown } 
       return { label: event.state.$type, value: event.state }
     case 'custom':
       return { label: event.name, value: { $type: 'data', ...event.data } }
+    case 'uncaughtError': {
+      const value: Record<string, Value> = { $type: 'uncaughtError', source: event.source, fatal: event.fatal }
+      if (event.library !== undefined) value.library = event.library
+      if (event.context !== undefined) value.context = event.context
+      if (event.coalesced > 0) value.coalesced = event.coalesced
+      value.error = event.error
+      value.stackTrace = event.stackTrace
+      return { label: typeOf(event.error), value }
+    }
     default:
       return null
   }
 }
 
-/** Short labels for the flow's causal chain. */
-export function chainLabel(model: SessionModel, event: TraceEvent): { title: string; detail: string } {
+/**
+ * One step of a flow's causal chain: the thing to read first (`subject` —
+ * who asked for what, which handler, which result), then `detail`.
+ */
+export function chainLabel(model: SessionModel, event: TraceEvent): { subject: string; detail: string } {
   const d = describeEvent(model, event)
   switch (event.kind) {
     case 'dispatchRequested':
-      return { title: `dispatchRequested #${event.dispatchId}`, detail: `${event.vm.type} · ${event.message.type}` }
+      return {
+        subject: `${event.vm.type} → ${event.message.type}`,
+        detail: `policy ${event.policy.type}${event.policy.debounceMs ? ` ${event.policy.debounceMs} ms` : ''}${event.optimistic ? ' · optimistic' : ''}`,
+      }
     case 'policyOutcome': {
       const flow = d.flow
       const why =
@@ -177,24 +203,24 @@ export function chainLabel(model: SessionModel, event: TraceEvent): { title: str
             : event.decision === 'debounced'
               ? `joined the ${flow?.policy?.debounceMs ?? ''} ms window`
               : 'queued behind the run in flight'
-      return { title: `policyOutcome ${event.decision}`, detail: why }
+      return { subject: event.decision, detail: why }
     }
     case 'dispatchSent':
-      return { title: `dispatchSent → ${event.handler ?? 'mediator'}`, detail: event.message.type }
+      return { subject: event.handler ?? 'mediator', detail: `handles ${event.message.type}` }
     case 'resultReceived':
       return {
-        title: `resultReceived ${event.result.$type}`,
+        subject: event.result.$type,
         detail: `invalidation ${event.invalidation}${event.wasOptimistic ? ' · optimistic' : ''}`,
       }
     case 'watchStarted':
-      return { title: `watchStarted #${event.dispatchId}`, detail: `${event.vm.type} · ${event.query.type}` }
+      return { subject: `${event.vm.type} → ${event.query.type}`, detail: event.replacedPrevious ? 'replaced the previous watch' : '' }
     case 'watchEmission':
-      return { title: `watchEmission ${event.state.$type}`, detail: d.detail }
+      return { subject: event.state.$type, detail: d.detail }
     case 'watchEnded':
-      return { title: `watchEnded ${event.reason}`, detail: '' }
+      return { subject: `ended · ${event.reason}`, detail: '' }
     case 'viewModelDisposed':
-      return { title: 'viewModelDisposed', detail: 'flow closed by disposal' }
+      return { subject: `${event.vm.type} disposed`, detail: 'flow closed by disposal' }
     default:
-      return { title: event.kind, detail: d.detail }
+      return { subject: d.subject, detail: d.detail }
   }
 }

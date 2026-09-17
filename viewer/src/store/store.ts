@@ -20,13 +20,32 @@ import {
   type SessionSummary,
   type SocketStatus,
 } from '../api/client'
-import type { NodeKind, Provenance, StaticMap } from '../model/graph'
-import { parseStaticMap } from '../model/graph'
-import { applyEvents, buildSession, type SessionModel } from '../model/session'
+import type { NodeKind, StaticMap } from '../model/graph'
+import { msgNodeId, parseStaticMap, vmNodeId } from '../model/graph'
+import { aliveEvents, applyEvents, buildSession, createSession, type SessionModel } from '../model/session'
 import { encodeTraceDocument, parseTrace } from '../trace/parse'
-import type { TraceEvent } from '../trace/types.gen'
+import type { TraceEvent, TraceSession } from '../trace/types.gen'
 
 export type Route = { name: 'home' } | { name: 'session'; id: string }
+
+/**
+ * What the viewer is for at the moment. `debug`: the session in time — map,
+ * timeline, log, inspector. `overview`: the project's architecture — the map
+ * and the type-level inspector, nothing dated.
+ */
+export type ViewerMode = 'debug' | 'overview'
+
+/**
+ * The recorder, on a live session. Events always flow into the view; the
+ * recorder decides what a saved trace holds. `idle`: the view shows the
+ * session as it comes, nothing is being kept for a file. `recording`: the
+ * trace started at the Record press — the view restarted there, keeping
+ * only what was alive (instances, their state, open flows), and its clock
+ * starts on the next event. `stopped`: the recording is
+ * complete and frozen; what arrives after it is not part of it. Save
+ * writes it, Clear empties the view and goes back to `idle`.
+ */
+export type RecorderState = 'idle' | 'recording' | 'stopped'
 
 export type SessionSource =
   | { kind: 'live'; id: string }
@@ -40,27 +59,27 @@ export type Selection =
   | { type: 'flow'; id: number }
 
 export type EventsTab = 'log' | 'flow' | 'state' | 'errors'
-export type MapScope = 'all' | 'reachable' | 'picked'
+/** What the map shows: the whole architecture, what this session used, or what is alive right now. */
+export type MapShow = 'all' | 'used' | 'active'
+
+export type BandKey = 'map' | 'timeline' | 'events'
+const BAND_KEYS: BandKey[] = ['map', 'timeline', 'events']
 
 export interface BandLayout {
   collapsed: boolean
   /** Flex weight of the band inside the workspace. */
   weight: number
+  /** Alone on screen, the others folded — see `bandsWith`. */
   maximized: boolean
 }
 
 export interface Filters {
-  search: string
+  /** Only the events that concern this name — the inspector's "Filter events to this". */
+  subject: string | null
   eventsTab: EventsTab
-  /** Restrict timeline + events to one ViewModel instance (track key). */
-  vmKey: string | null
-  followPlayhead: boolean
-  mapScope: MapScope
+  /** Map columns: the node kinds shown. */
   nodeKinds: Set<NodeKind>
-  features: Set<string>
-  provenance: Set<Provenance>
-  pinned: Set<string>
-  pickedNodes: Set<string>
+  mapShow: MapShow
 }
 
 export interface ViewerState {
@@ -76,22 +95,41 @@ export interface ViewerState {
   source: SessionSource | null
   /** The app is connected (live sessions). */
   appConnected: boolean
-  /** Following live events. "Stop" freezes the view; "Record" resumes. */
-  recording: boolean
+  recorder: RecorderState
   staticMap: StaticMap | null
 
+  mode: ViewerMode
+  /**
+   * What is selected — highlighted in the log, the timeline, and the map,
+   * and what the inspector shows when it is open.
+   */
   selection: Selection | null
+  /**
+   * The inspector is on screen. A click on something opens it; stepping
+   * through the log (↓ / ↑, the transport) moves the selection without
+   * opening it; esc closes it, the selection staying where it is.
+   */
+  inspectorOpen: boolean
+  /** Selections visited, for the inspector's ← and →; `historyAt` is the current one. */
+  history: Selection[]
+  historyAt: number
   /** Microseconds; null = end of session (live edge). */
   playhead: number | null
+  /** The playhead advances by itself, `playbackSpeed` × real time. */
+  playing: boolean
+  playbackSpeed: number
   hoveredFlow: number | null
   filters: Filters
-  bands: { map: BandLayout; timeline: BandLayout; events: BandLayout }
-  inspectorOpen: boolean
-  /** The user closed the inspector: selecting no longer reopens it. */
-  inspectorPinnedClosed: boolean
+  /** The rows the Events band shows, in order — what ↓ / ↑ and the transport step through. */
+  logEvents: { seq: number; t: number }[]
+  bands: Record<BandKey, BandLayout>
+  /** The `collapsed` flags maximize hid; restore brings them back. */
+  bandsBeforeMaximize: Record<BandKey, boolean> | null
   toast: string | null
-  /** A request to center the map on a node (nonce re-triggers). */
-  mapFocus: { nodeId: string; nonce: number } | null
+  /** A request to center the map on a node (nonce re-triggers); `select` also makes it the selection. */
+  mapFocus: { nodeId: string; nonce: number; select: boolean } | null
+  /** A request to bring one event into view everywhere (timeline, log, map). */
+  focusRequest: { seq: number; t: number; nonce: number } | null
 
   // navigation
   navigate(route: Route, replace?: boolean): void
@@ -105,27 +143,37 @@ export interface ViewerState {
   /** Delete one recording from the server, or every one but the live sessions'. */
   deleteRecording(id: string | 'all'): Promise<void>
 
-  // live
+  // recorder (live sessions)
+  /** Restart the view on what is alive and start a trace there. */
+  startRecording(): void
+  /** Complete the recording: the view freezes, later events are left out. */
   stopRecording(): void
-  resumeRecording(): void
+  /** Restart the view on what is alive; live events flow in again. */
+  clearTrace(): void
+  /** Download what the view holds as a trace file. */
   saveTrace(): void
 
   // ui
-  select(selection: Selection | null): void
+  /** Select — and open the inspector on it, unless `inspect` is false and it is closed. */
+  select(selection: Selection | null, options?: { inspect?: boolean }): void
+  closeInspector(): void
+  setMode(mode: ViewerMode): void
+  historyBack(): void
+  historyForward(): void
   setPlayhead(t: number | null): void
+  setPlaying(playing: boolean): void
+  setPlaybackSpeed(speed: number): void
   setHoveredFlow(id: number | null): void
   setFilters(patch: Partial<Filters>): void
-  toggleNodeKind(kind: NodeKind): void
-  toggleFeature(feature: string): void
-  toggleProvenance(p: Provenance): void
-  togglePinned(id: string): void
-  resetFilters(): void
-  toggleBand(band: 'map' | 'timeline' | 'events'): void
-  maximizeBand(band: 'map' | 'timeline' | 'events' | null): void
-  setBandWeight(band: 'map' | 'timeline' | 'events', weight: number): void
-  setInspectorOpen(open: boolean): void
+  setLogEvents(entries: { seq: number; t: number }[]): void
+  toggleBand(band: BandKey): void
+  /** Maximize one band (the others fold), or `null` to restore the layout it hid. */
+  maximizeBand(band: BandKey | null): void
+  setBandWeight(band: BandKey, weight: number): void
   showToast(text: string): void
-  focusMapNode(nodeId: string): void
+  focusMapNode(nodeId: string, select?: boolean): void
+  /** Select an event and bring it into view in every band. */
+  focusEvent(seq: number): void
 }
 
 export const ALL_NODE_KINDS: NodeKind[] = [
@@ -140,25 +188,34 @@ export const ALL_NODE_KINDS: NodeKind[] = [
 
 function defaultFilters(): Filters {
   return {
-    search: '',
+    subject: null,
     eventsTab: 'log',
-    vmKey: null,
-    followPlayhead: false,
-    mapScope: 'all',
     nodeKinds: new Set(ALL_NODE_KINDS),
-    features: new Set(),
-    provenance: new Set<Provenance>(['inferred', 'confirmed', 'runtime-only']),
-    pinned: new Set(),
-    pickedNodes: new Set(),
+    // Debugging asks what is alive now, not what the architecture holds.
+    mapShow: 'active',
   }
 }
 
 function defaultBands(): ViewerState['bands'] {
+  // The session in time takes the room; the map shows the moment's actors.
   return {
-    map: { collapsed: false, weight: 0.38, maximized: false },
-    timeline: { collapsed: false, weight: 0.32, maximized: false },
-    events: { collapsed: false, weight: 0.3, maximized: false },
+    map: { collapsed: false, weight: 0.26, maximized: false },
+    events: { collapsed: false, weight: 0.4, maximized: false },
+    timeline: { collapsed: false, weight: 0.34, maximized: false },
   }
+}
+
+/**
+ * The layout with one band expanded or collapsed. Either way the maximized
+ * layout is over: `maximized` means alone on screen, so a second band coming
+ * up hands the column back to the weights, and folding the maximized band
+ * leaves nothing to be maximized. Without this the maximized band kept a
+ * flex-grow of 1 against the newcomer's weight and was squeezed to nothing.
+ */
+function bandsWith(s: Pick<ViewerState, 'bands'>, band: BandKey, collapsed: boolean): Pick<ViewerState, 'bands' | 'bandsBeforeMaximize'> {
+  const bands = { ...s.bands }
+  for (const key of BAND_KEYS) bands[key] = { ...bands[key], maximized: false, collapsed: key === band ? collapsed : bands[key].collapsed }
+  return { bands, bandsBeforeMaximize: null }
 }
 
 export function routeFromLocation(): Route {
@@ -171,10 +228,62 @@ function pathFor(route: Route): string {
   return route.name === 'home' ? '/' : `/session/${encodeURIComponent(route.id)}`
 }
 
+const HISTORY_MAX = 200
+const MODE_KEY = 'chassis.viewer.mode'
+
+function storedMode(): ViewerMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'overview' ? 'overview' : 'debug'
+  } catch {
+    return 'debug'
+  }
+}
+
+function selectionKey(s: Selection): string {
+  switch (s.type) {
+    case 'event':
+      return `event:${s.seq}`
+    case 'flow':
+      return `flow:${s.id}`
+    case 'vm':
+      return `vm:${s.key}`
+    case 'node':
+      return `node:${s.id}`
+  }
+}
+
 let socket: ViewerSocket | null = null
 let toastTimer: ReturnType<typeof setTimeout> | null = null
-/** Events received while recording is stopped, applied on resume. */
-let parked: TraceEvent[] = []
+/** The live session's header as the server sent it: the origin every reset is computed from. */
+let liveHeader: TraceSession | null = null
+/**
+ * The app's `t` of the first event after the last reset (Record, Clear);
+ * the view's `t` is the app's minus this. `null`: the next event anchors it.
+ */
+let tOrigin: number | null = 0
+/** Last seq received from the server, so a reconnect resumes there even after the view was reset. */
+let liveCursor = 0
+
+function shiftIso(iso: string, us: number): string {
+  const ms = Date.parse(iso)
+  return Number.isNaN(ms) ? iso : new Date(ms + Math.round(us / 1000)).toISOString()
+}
+
+/**
+ * Applies live events to the view, rebased on the reset: the recording is a
+ * trace of its own, `t = 0` at its first event and `startedAt` shifted to
+ * match, so it opens without an empty lead.
+ */
+function ingest(model: SessionModel, events: TraceEvent[]): number {
+  const first = events[0]
+  if (!first) return 0
+  if (tOrigin === null) {
+    tOrigin = first.t
+    if (liveHeader) model.session = { ...liveHeader, startedAt: shiftIso(liveHeader.startedAt, tOrigin) }
+  }
+  const origin = tOrigin
+  return applyEvents(model, origin === 0 ? events : events.map((e) => ({ ...e, t: Math.max(0, e.t - origin) })))
+}
 
 export const useStore = create<ViewerState>((set, get) => {
   const handleMessage = (message: ServerMessage) => {
@@ -198,13 +307,13 @@ export const useStore = create<ViewerState>((set, get) => {
         break
       }
       case 'events': {
-        const { model, source, recording } = state
+        const { model, source, recorder } = state
         if (!model || source?.kind !== 'live' || source.id !== message.sessionId) return
-        if (!recording) {
-          parked.push(...message.events)
-          return
-        }
-        if (applyEvents(model, message.events) > 0) set({ modelVersion: model.version })
+        const last = message.events[message.events.length - 1]
+        if (last) liveCursor = Math.max(liveCursor, last.seq)
+        // A stopped recording is complete: what arrives after it is not part of it.
+        if (recorder === 'stopped') return
+        if (ingest(model, message.events) > 0) set({ modelVersion: model.version })
         break
       }
       case 'error':
@@ -234,21 +343,58 @@ export const useStore = create<ViewerState>((set, get) => {
   }
 
   const installSession = (model: SessionModel, source: SessionSource, appConnected: boolean) => {
-    parked = []
+    liveHeader = source.kind === 'live' ? model.session : null
+    tOrigin = 0
+    liveCursor = model.lastSeq
     set({
       model,
       modelVersion: model.version,
       source,
       appConnected,
-      recording: true,
+      recorder: 'idle',
       selection: null,
-      playhead: null,
+      inspectorOpen: false,
+      history: [],
+      historyAt: -1,
+      // A recording opens at its start; a live session at the live edge.
+      playhead: source.kind === 'live' ? null : 0,
+      playing: false,
       hoveredFlow: null,
-      filters: { ...defaultFilters(), pinned: new Set(), pickedNodes: new Set() },
+      focusRequest: null,
+      filters: defaultFilters(),
+      logEvents: [],
       bands: defaultBands(),
+      bandsBeforeMaximize: null,
       error: null,
       loading: null,
     })
+  }
+
+  /**
+   * A fresh view of the live session holding only what is alive at this
+   * moment — instances, their state, open flows — at `t = 0`; the next
+   * event anchors its time.
+   */
+  const resetView = (): boolean => {
+    const { model, source } = get()
+    if (!model || source?.kind !== 'live' || !liveHeader) return false
+    const fresh = createSession(liveHeader, model.id)
+    applyEvents(fresh, aliveEvents(model))
+    tOrigin = null
+    set({
+      model: fresh,
+      modelVersion: fresh.version,
+      selection: null,
+      inspectorOpen: false,
+      history: [],
+      historyAt: -1,
+      playhead: null,
+      playing: false,
+      hoveredFlow: null,
+      focusRequest: null,
+      logEvents: [],
+    })
+    return true
   }
 
   return {
@@ -262,17 +408,24 @@ export const useStore = create<ViewerState>((set, get) => {
     modelVersion: 0,
     source: null,
     appConnected: false,
-    recording: true,
+    recorder: 'idle',
     staticMap: null,
+    mode: storedMode(),
     selection: null,
+    inspectorOpen: false,
+    history: [],
+    historyAt: -1,
     playhead: null,
+    playing: false,
+    playbackSpeed: 1,
     hoveredFlow: null,
     filters: defaultFilters(),
+    logEvents: [],
     bands: defaultBands(),
-    inspectorOpen: true,
-    inspectorPinnedClosed: false,
+    bandsBeforeMaximize: null,
     toast: null,
     mapFocus: null,
+    focusRequest: null,
 
     navigate(route, replace = false) {
       const path = pathFor(route)
@@ -337,7 +490,7 @@ export const useStore = create<ViewerState>((set, get) => {
         if (isLive) {
           socket?.unsubscribe()
           installSession(model, { kind: 'live', id }, summary?.live ?? true)
-          ensureSocket().subscribe(id, () => get().model?.lastSeq ?? 0)
+          ensureSocket().subscribe(id, () => liveCursor)
         } else {
           socket?.unsubscribe()
           installSession(model, { kind: 'file', id, name: summary?.fileName ?? id }, false)
@@ -377,8 +530,8 @@ export const useStore = create<ViewerState>((set, get) => {
 
     closeSession() {
       socket?.unsubscribe()
-      parked = []
-      set({ model: null, source: null, appConnected: false, selection: null, playhead: null, error: null })
+      liveHeader = null
+      set({ model: null, source: null, appConnected: false, recorder: 'idle', selection: null, inspectorOpen: false, playhead: null, playing: false, error: null })
       get().navigate({ name: 'home' })
     },
 
@@ -409,24 +562,25 @@ export const useStore = create<ViewerState>((set, get) => {
       }
     },
 
-    stopRecording() {
-      set({ recording: false })
+    startRecording() {
+      if (resetView()) set({ recorder: 'recording' })
     },
 
-    resumeRecording() {
-      const { model } = get()
-      if (model && parked.length) {
-        applyEvents(model, parked)
-        parked = []
-        set({ recording: true, modelVersion: model.version })
-      } else {
-        set({ recording: true })
-      }
+    stopRecording() {
+      if (get().recorder === 'recording') set({ recorder: 'stopped' })
+    },
+
+    clearTrace() {
+      if (resetView()) set({ recorder: 'idle' })
     },
 
     saveTrace() {
       const { model, source } = get()
       if (!model) return
+      if (model.events.length === 0) {
+        get().showToast('Nothing to save yet')
+        return
+      }
       const app = model.session.app ?? 'session'
       const stamp = model.session.startedAt.replace(/[:.]/g, '').slice(0, 15)
       const name =
@@ -435,13 +589,61 @@ export const useStore = create<ViewerState>((set, get) => {
       get().showToast(`Saved ${name}`)
     },
 
-    select(selection) {
-      const { inspectorOpen, inspectorPinnedClosed } = get()
-      set({ selection, inspectorOpen: selection && !inspectorPinnedClosed ? true : inspectorOpen })
+    select(selection, { inspect = true } = {}) {
+      if (selection === null) {
+        set({ selection: null, inspectorOpen: false })
+        return
+      }
+      const { history, historyAt, inspectorOpen } = get()
+      const open = inspectorOpen || inspect
+      const current = history[historyAt]
+      if (current && selectionKey(current) === selectionKey(selection)) {
+        set({ selection, inspectorOpen: open })
+        return
+      }
+      // A new selection drops whatever was ahead, like a browser's history.
+      const next = [...history.slice(0, historyAt + 1), selection].slice(-HISTORY_MAX)
+      set({ selection, inspectorOpen: open, history: next, historyAt: next.length - 1 })
+    },
+
+    closeInspector() {
+      set({ inspectorOpen: false })
+    },
+
+    setMode(mode) {
+      const { selection } = get()
+      // The overview knows types, not moments: an instance, flow, or event
+      // selection has no place there.
+      set({ mode, selection: mode === 'overview' && selection && selection.type !== 'node' ? null : selection })
+      try {
+        localStorage.setItem(MODE_KEY, mode)
+      } catch {
+        // Private mode, storage full: the choice just does not persist.
+      }
+    },
+
+    historyBack() {
+      const { history, historyAt } = get()
+      if (historyAt <= 0) return
+      set({ selection: history[historyAt - 1]!, historyAt: historyAt - 1 })
+    },
+
+    historyForward() {
+      const { history, historyAt } = get()
+      if (historyAt >= history.length - 1) return
+      set({ selection: history[historyAt + 1]!, historyAt: historyAt + 1 })
     },
 
     setPlayhead(t) {
       set({ playhead: t })
+    },
+
+    setPlaying(playing) {
+      set({ playing })
+    },
+
+    setPlaybackSpeed(speed) {
+      set({ playbackSpeed: speed })
     },
 
     setHoveredFlow(id) {
@@ -452,68 +654,32 @@ export const useStore = create<ViewerState>((set, get) => {
       set((s) => ({ filters: { ...s.filters, ...patch } }))
     },
 
-    toggleNodeKind(kind) {
-      set((s) => {
-        const next = new Set(s.filters.nodeKinds)
-        if (next.has(kind)) next.delete(kind)
-        else next.add(kind)
-        return { filters: { ...s.filters, nodeKinds: next } }
-      })
-    },
-
-    toggleFeature(feature) {
-      set((s) => {
-        const next = new Set(s.filters.features)
-        if (next.has(feature)) next.delete(feature)
-        else next.add(feature)
-        return { filters: { ...s.filters, features: next } }
-      })
-    },
-
-    toggleProvenance(p) {
-      set((s) => {
-        const next = new Set(s.filters.provenance)
-        if (next.has(p)) next.delete(p)
-        else next.add(p)
-        return { filters: { ...s.filters, provenance: next } }
-      })
-    },
-
-    togglePinned(id) {
-      set((s) => {
-        const next = new Set(s.filters.pinned)
-        if (next.has(id)) next.delete(id)
-        else next.add(id)
-        return { filters: { ...s.filters, pinned: next } }
-      })
-    },
-
-    resetFilters() {
-      set({ filters: defaultFilters() })
+    setLogEvents(entries) {
+      set({ logEvents: entries })
     },
 
     toggleBand(band) {
-      set((s) => ({
-        bands: { ...s.bands, [band]: { ...s.bands[band], collapsed: !s.bands[band].collapsed, maximized: false } },
-      }))
+      set((s) => bandsWith(s, band, !s.bands[band].collapsed))
     },
 
     maximizeBand(band) {
       set((s) => {
         const next = { ...s.bands }
-        for (const key of ['map', 'timeline', 'events'] as const) {
-          next[key] = { ...next[key], maximized: band === key, collapsed: band !== null && band !== key ? true : band === key ? false : next[key].collapsed }
+        if (band === null) {
+          // Restore: the bands maximize folded come back; the ones the user
+          // had folded before stay so.
+          for (const key of BAND_KEYS) next[key] = { ...next[key], maximized: false, collapsed: s.bandsBeforeMaximize?.[key] ?? next[key].collapsed }
+          return { bands: next, bandsBeforeMaximize: null }
         }
-        return { bands: next }
+        for (const key of BAND_KEYS) next[key] = { ...next[key], maximized: key === band, collapsed: key !== band }
+        // Maximizing another band in a row keeps the first layout to restore.
+        const before = s.bandsBeforeMaximize ?? { map: s.bands.map.collapsed, timeline: s.bands.timeline.collapsed, events: s.bands.events.collapsed }
+        return { bands: next, bandsBeforeMaximize: before }
       })
     },
 
     setBandWeight(band, weight) {
       set((s) => ({ bands: { ...s.bands, [band]: { ...s.bands[band], weight } } }))
-    },
-
-    setInspectorOpen(open) {
-      set({ inspectorOpen: open, inspectorPinnedClosed: !open })
     },
 
     showToast(text) {
@@ -522,11 +688,22 @@ export const useStore = create<ViewerState>((set, get) => {
       toastTimer = setTimeout(() => set({ toast: null }), 2600)
     },
 
-    focusMapNode(nodeId) {
+    focusMapNode(nodeId, select = true) {
       set((s) => ({
-        mapFocus: { nodeId, nonce: (s.mapFocus?.nonce ?? 0) + 1 },
-        bands: s.bands.map.collapsed ? { ...s.bands, map: { ...s.bands.map, collapsed: false } } : s.bands,
+        mapFocus: { nodeId, nonce: (s.mapFocus?.nonce ?? 0) + 1, select },
+        ...(s.bands.map.collapsed ? bandsWith(s, 'map', false) : {}),
       }))
+    },
+
+    focusEvent(seq) {
+      const { model } = get()
+      const event = model?.events.find((e) => e.seq === seq)
+      if (!model || !event) return
+      get().select({ type: 'event', seq })
+      set((s) => ({ playhead: event.t, focusRequest: { seq, t: event.t, nonce: (s.focusRequest?.nonce ?? 0) + 1 } }))
+      const flow = 'dispatchId' in event && event.dispatchId !== undefined ? model.flows.get(event.dispatchId) : undefined
+      const nodeId = flow ? msgNodeId(flow.messageType) : 'vm' in event && event.vm ? vmNodeId(event.vm.type) : null
+      if (nodeId) get().focusMapNode(nodeId, false)
     },
   }
 })

@@ -30,4 +30,4 @@ Open http://localhost:5173. "Open the sample trace" on the home screen loads `ch
 - `src/trace/` — parse (JSON document / NDJSON), value helpers, time formatting, generated types
 - `src/model/` — the derived session model (flows by `dispatchId`, tracks by ViewModel, state histories), the map graph (runtime + static, provenance, layout), diffs, event descriptions
 - `src/store/` — zustand store: server connection, sessions, the open session (file/live), selection, playhead, filters, band layout
-- `src/components/` — `Shell` (rail + top bar), `Home`, `SessionWorkspace` (map / timeline / events bands + inspector), `map/`, `timeline/` (canvas), `events/` (virtualized log), `inspector/` (value tree, causal chain, state diff)
+- `src/components/` — `Shell` (top bar), `Home`, `SessionWorkspace` (map / timeline / events bands + inspector), `map/`, `timeline/` (canvas), `events/` (virtualized log), `inspector/` (value tree, causal chain, state diff)

@@ -9,12 +9,15 @@
 }
 .band.collapsed {
   flex: none;
-  height: 34px;
+  height: auto;
 }
-.band.maximized {
-  flex-grow: 1 !important;
+.band__strip {
+  flex: none;
+  height: 84px;
+  position: relative;
+  border-top: 1px solid var(--border);
+  background: var(--bg-band);
 }
-
 .band__header {
   height: 34px;
   flex: none;

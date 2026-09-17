@@ -72,16 +72,49 @@
   background: rgba(79, 211, 226, 0.07);
 }
 .mapNode.k-command {
-  border-color: rgba(226, 166, 64, 0.5);
-  background: rgba(226, 166, 64, 0.08);
+  --node-border: rgba(226, 166, 64, 0.5);
+  --node-bg: rgba(226, 166, 64, 0.08);
 }
 .mapNode.k-readQuery {
-  border-color: rgba(79, 143, 240, 0.5);
-  background: rgba(79, 143, 240, 0.08);
+  --node-border: rgba(79, 143, 240, 0.5);
+  --node-bg: rgba(79, 143, 240, 0.08);
 }
 .mapNode.k-watchQuery {
-  border-color: rgba(157, 110, 242, 0.5);
-  background: rgba(157, 110, 242, 0.08);
+  --node-border: rgba(157, 110, 242, 0.5);
+  --node-bg: rgba(157, 110, 242, 0.08);
+}
+/* Messages: the box's border and fill are drawn by the notched SVG. */
+.mapNode.message {
+  border-color: transparent !important;
+  background: transparent;
+  padding-left: 14px;
+}
+.mapNode__shape {
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+}
+.mapNode__outline {
+  fill: var(--node-bg);
+  stroke: var(--node-border);
+  stroke-width: 1;
+}
+.mapNode__accent {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.mapNode.message > .mapNode__name {
+  position: relative;
+}
+.mapNode.message.selected {
+  box-shadow: none;
+}
+.mapNode.message.selected .mapNode__outline {
+  stroke: #fff;
+  stroke-width: 2;
 }
 .mapNode.k-handler {
   border-color: rgba(63, 186, 168, 0.5);
@@ -95,9 +128,6 @@
 .mapNode.selected {
   border-color: #fff !important;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
-}
-.mapNode.matched {
-  box-shadow: 0 0 0 2px var(--accent);
 }
 .mapNode.dimmed {
   opacity: 0.3;
@@ -122,6 +152,27 @@
   background: radial-gradient(ellipse at center, rgba(226, 166, 64, 0.35), transparent 70%);
   pointer-events: none;
   animation: halo 1.2s ease-in-out infinite;
+}
+/* A watch alive at the playhead: a slow pulse, in the watch color. */
+.mapNode__halo.watch {
+  background: radial-gradient(ellipse at center, rgba(157, 110, 242, 0.35), transparent 70%);
+  animation: watchPulse 2.6s ease-in-out infinite;
+}
+.map .mapEdge.watch .react-flow__edge-path {
+  opacity: 1;
+  animation: watchPulse 2.6s ease-in-out infinite;
+}
+@keyframes watchPulse {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.map .mapEdge.pulse .react-flow__edge-path {
+  filter: drop-shadow(0 0 4px rgba(157, 110, 242, 0.85));
 }
 @keyframes halo {
   0%,
@@ -227,27 +278,26 @@
 
 .mapLegend {
   position: absolute;
-  left: 12px;
-  bottom: 12px;
+  left: 10px;
+  bottom: 10px;
   z-index: 5;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 12px;
-  font-size: 11px;
-  color: var(--fg-2);
+  padding: 3px 0;
+  font-size: 10.5px;
+  color: var(--fg-3);
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  flex-direction: row;
+  gap: 14px;
+  pointer-events: none;
 }
 .mapLegend div {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  white-space: nowrap;
 }
 .mapLegend__line {
   display: inline-block;
-  width: 28px;
+  width: 18px;
   height: 0;
   border-top: 1.5px solid #5d6685;
 }
@@ -262,120 +312,12 @@
   border-top-color: var(--accent);
 }
 
-.mapFilters {
+.mapEmptyHint {
   position: absolute;
-  top: 8px;
-  right: 12px;
-  z-index: 6;
-  width: 340px;
-  max-height: calc(100% - 16px);
-  overflow: auto;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  padding: 12px 14px 10px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.mapFilters .sectionTitle {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 4px;
-}
-.mapFilters__links button {
+  inset: 0;
+  display: grid;
+  place-items: center;
   color: var(--fg-3);
-  text-transform: none;
-  letter-spacing: 0;
-  font-weight: 400;
-}
-.mapFilters__links button:hover {
-  color: var(--fg);
-}
-.mapFilters__search {
-  width: 100%;
-}
-.mapFilters__hits,
-.mapFilters__kinds {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.mapFilters__hits label,
-.mapFilters__kinds label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px;
-  border-radius: 5px;
-  cursor: pointer;
-}
-.mapFilters__hits label:hover,
-.mapFilters__kinds label:hover {
-  background: var(--bg-hover);
-}
-.mapFilters__kinds input,
-.mapFilters__hits input {
-  accent-color: var(--accent);
-  margin: 0;
-}
-.mapFilters__count,
-.mapFilters__kind {
-  margin-left: auto;
-  font-size: 11px;
-}
-.mapFilters__pins {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
   font-size: var(--fs-small);
-}
-.mapFilters__pins .chip svg {
-  width: 10px;
-  height: 10px;
-}
-.mapFilters__scen {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.mapFilters__scen button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-raised);
-  text-align: left;
-}
-.mapFilters__scen button .dotc {
-  color: var(--fg-4);
-}
-.mapFilters__scen button.on {
-  border-color: var(--accent);
-}
-.mapFilters__scen button.on .dotc {
-  color: var(--accent);
-}
-.mapFilters__scen button .mono {
-  margin-left: auto;
-  font-size: 11px;
-}
-.mapFilters__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.mapFilters__foot {
-  display: flex;
-  justify-content: space-between;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
+  pointer-events: none;
 }

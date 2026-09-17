@@ -6,7 +6,7 @@
 .events__head,
 .events__row {
   display: grid;
-  grid-template-columns: 84px minmax(200px, 1.1fr) minmax(220px, 1.5fr) 44px 180px 80px;
+  grid-template-columns: 84px minmax(200px, 1.1fr) minmax(220px, 1.5fr) 72px 180px 80px;
   column-gap: 14px;
   align-items: center;
   padding: 0 16px;
@@ -110,4 +110,25 @@
 .tabs__count {
   font-family: var(--font-mono);
   font-size: 10px;
+}
+
+/* After the playhead: not happened yet, from the timeline's point of view. */
+.events__row.future:not(.selected) {
+  opacity: 0.45;
+}
+
+/* The subject filter set from the inspector; click to lift it. */
+.events__filter {
+  max-width: 260px;
+}
+.events__filter b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.events__filter svg:last-child {
+  color: var(--fg-3);
+}
+.events__filter:hover svg:last-child {
+  color: var(--fg);
 }

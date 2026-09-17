@@ -1,7 +1,8 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import type { DiffKind, ValueDiff } from '../../model/diff'
+import { expandReprs } from '../../trace/repr'
 import type { Value } from '../../trace/types.gen'
 import { countOf, fieldsOf, isValueObject, summarize, typeOf } from '../../trace/value'
 import './value-tree.css'
@@ -20,12 +21,15 @@ export interface ValueTreeProps {
 }
 
 export function ValueTree(props: ValueTreeProps) {
+  // `toString()`-only objects are shown with the structure their text
+  // carries; a diff passed in must have been computed on the same expansion.
+  const value = useMemo(() => expandReprs(props.value), [props.value])
   return (
     <div className="vtree mono">
       <Node
         path=""
         name={props.label}
-        value={props.value}
+        value={value}
         depth={0}
         expandDepth={props.expandDepth ?? 2}
         diff={props.diff}
@@ -131,7 +135,11 @@ export function Leaf({ value }: { value: Value | undefined }) {
   if (value === null || value === undefined) return <span className="v-null">null</span>
   if (typeof value === 'boolean') return <span className="v-bool">{String(value)}</span>
   if (typeof value === 'number') return <span className="v-num">{String(value)}</span>
-  if (typeof value === 'string') return <span className="v-str">{summarize(value, 200)}</span>
+  if (typeof value === 'string') {
+    // Multi-line text (a stack trace) reads as lines, not as one quoted string.
+    if (value.includes('\n')) return <pre className="v-block">{value}</pre>
+    return <span className="v-str">{summarize(value, 200)}</span>
+  }
   if (Array.isArray(value)) return <span className="vtree__type">List (0)</span>
   if (value.$redacted) return <span className="v-redacted">«redacted»</span>
   if (value.$truncated) return <span className="v-null">{typeOf(value)} … truncated ({value.$truncated})</span>
