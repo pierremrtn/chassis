@@ -150,7 +150,7 @@ class DevtoolsServer {
     if (request.method == 'OPTIONS') {
       response.headers.set(
         'Access-Control-Allow-Methods',
-        'GET, POST, OPTIONS',
+        'GET, POST, DELETE, OPTIONS',
       );
       response.headers.set('Access-Control-Allow-Headers', '*');
       await response.close();
@@ -165,19 +165,29 @@ class DevtoolsServer {
           'protocol': viewerProtocolVersion,
           'liveSessions': _live.values.where((s) => s.connected).length,
           'recordings': store.directory?.path,
+          'persist': persist && store.directory != null,
+          'retention': store.policy,
         });
+      case ['api', 'sessions'] when request.method == 'DELETE':
+        _json(response, {'deleted': await _deleteRecordings()});
       case ['api', 'sessions']:
-        final writing = {
-          for (final s in _live.values)
-            if (s.file != null) s.file!.path,
-        };
-        final files = await store.list(exclude: writing);
+        final files = await store.list(exclude: _writingPaths);
         _json(response, [
           for (final s in liveSessions) s.toJson(),
           for (final s in files) s.toJson(),
         ]);
       case ['api', 'sessions', final id, ...final rest] when rest.isNotEmpty:
         await _handleSessionQuery(request, id, rest);
+      case ['api', 'sessions', final id] when request.method == 'DELETE':
+        if (_live[id]?.connected ?? false) {
+          _json(response, {'error': 'session $id is live'}, status: 409);
+          return;
+        }
+        if (!await _deleteRecording(id)) {
+          _json(response, {'error': 'unknown session $id'}, status: 404);
+          return;
+        }
+        _json(response, {'deleted': 1});
       case ['api', 'sessions', final id]:
         final live = _live[id];
         if (live != null) {
@@ -208,6 +218,45 @@ class DevtoolsServer {
       default:
         _json(response, {'error': 'not found'}, status: 404);
     }
+  }
+
+  // ── Recordings ──────────────────────────────────────────────────────────
+
+  /// The files live sessions are writing: listed once, never pruned.
+  Set<String> get _writingPaths => {
+    for (final s in _live.values)
+      if (s.file != null) ...[s.file!.path, s.file!.absolute.path],
+  };
+
+  /// Deletes one recording — an ended session still in memory, or a file —
+  /// with its marks. False when there is none.
+  Future<bool> _deleteRecording(String id) async {
+    final ended = _live.remove(id);
+    if (ended != null) {
+      await ended.writer?.close();
+      if (ended.file != null) await store.delete(ended.file!);
+    } else {
+      final file = await store.fileById(id);
+      if (file == null || !await store.delete(file)) return false;
+      _fileModels.remove(file.path);
+    }
+    _broadcastAll({'type': 'sessions'});
+    return true;
+  }
+
+  /// Deletes every recording but the live sessions'. Returns the count.
+  Future<int> _deleteRecordings() async {
+    var deleted = 0;
+    for (final session in _live.values.where((s) => !s.connected).toList()) {
+      _live.remove(session.header.id);
+      await session.writer?.close();
+      if (session.file != null) await store.delete(session.file!);
+      deleted++;
+    }
+    deleted += await store.deleteAll(exclude: _writingPaths);
+    _fileModels.clear();
+    _broadcastAll({'type': 'sessions'});
+    return deleted;
   }
 
   // ── Session queries ─────────────────────────────────────────────────────
@@ -567,6 +616,8 @@ class DevtoolsServer {
       'session': session.summary.toJson(),
     });
     _broadcastAll({'type': 'sessions'});
+    // Every new recording makes room under the retention policy.
+    if (persist) unawaited(store.prune(exclude: _writingPaths));
     return session;
   }
 
@@ -591,7 +642,19 @@ class DevtoolsServer {
     session.endedAt = DateTime.now().toUtc();
     session.notifyDisconnected();
     _flushBroadcast(session);
-    unawaited(session.writer?.flush());
+    if (session.events.isEmpty) {
+      // Connected and left without a single event (a hot restart, an app
+      // that never dispatched): nothing to list. The header-only file goes
+      // with the next prune — unless the app comes back to it meanwhile,
+      // which the prune sees.
+      _live.remove(session.header.id);
+      unawaited(() async {
+        await session.writer?.close();
+        if (persist) await store.prune(exclude: _writingPaths);
+      }());
+    } else {
+      unawaited(session.writer?.flush());
+    }
     _broadcastAll({'type': 'session-ended', 'sessionId': session.header.id});
     _broadcastAll({'type': 'sessions'});
   }

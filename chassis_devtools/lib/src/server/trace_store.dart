@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chassis_devtools/src/server/marks.dart';
 import 'package:chassis_devtools/src/server/session_summary.dart';
 import 'package:chassis_telemetry/trace.dart';
 import 'package:path/path.dart' as p;
@@ -16,6 +17,8 @@ class TraceStore {
     required this.directory,
     List<File> files = const [],
     this.retention = const Duration(days: 30),
+    this.maxRecordings = 30,
+    this.maxBytes = 200 * 1024 * 1024,
   }) : _extraFiles = [for (final f in files) f.absolute];
 
   /// Where live sessions are persisted and recordings are listed from.
@@ -24,6 +27,27 @@ class TraceStore {
 
   /// Recordings older than this are deleted by [prune].
   final Duration retention;
+
+  /// How many recordings [prune] keeps, newest first; 0 for no bound.
+  final int maxRecordings;
+
+  /// The total size [prune] keeps the recordings under, oldest deleted
+  /// first (the newest one is always kept); 0 for no bound.
+  final int maxBytes;
+
+  /// The retention policy, for `/api/health`.
+  Map<String, Object?> get policy => {
+    'days': retention.inDays,
+    'maxRecordings': maxRecordings,
+    'maxBytes': maxBytes,
+  };
+
+  /// The policy in words: `newest 30 · 200 MB · 30 days`.
+  String get policyDescription => [
+    if (maxRecordings > 0) 'newest $maxRecordings',
+    if (maxBytes > 0) '${maxBytes ~/ (1024 * 1024)} MB',
+    '${retention.inDays} days',
+  ].join(' · ');
 
   final List<File> _extraFiles;
   final Map<String, _IndexedFile> _index = {};
@@ -86,20 +110,69 @@ class TraceStore {
     return null;
   }
 
-  /// Deletes recordings older than [retention] from [directory].
-  Future<int> prune({DateTime? now}) async {
+  /// Deletes the recordings of [directory] the policy does not keep — older
+  /// than [retention], past the newest [maxRecordings], past [maxBytes] in
+  /// total (oldest first), or without a single event — and their marks
+  /// sidecars. [exclude] spares files (the ones live sessions are
+  /// writing). Never throws: a file that cannot be read or deleted is left
+  /// alone. Returns how many were deleted.
+  Future<int> prune({DateTime? now, Set<String> exclude = const {}}) async {
     final dir = directory;
     if (dir == null || !await dir.exists()) return 0;
     final cutoff = (now ?? DateTime.now()).subtract(retention);
-    var deleted = 0;
-    await for (final entity in dir.list()) {
-      if (entity is! File || !isTraceFile(entity.path)) continue;
-      final stat = await entity.stat();
-      if (stat.modified.isBefore(cutoff)) {
-        await entity.delete();
-        _index.remove(entity.path);
-        deleted++;
+    final candidates = <(File, FileStat)>[];
+    try {
+      await for (final entity in dir.list()) {
+        if (entity is! File || !isTraceFile(entity.path)) continue;
+        if (exclude.contains(entity.path) ||
+            exclude.contains(entity.absolute.path)) {
+          continue;
+        }
+        candidates.add((entity, await entity.stat()));
       }
+    } on FileSystemException {
+      return 0;
+    }
+    candidates.sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
+    var deleted = 0;
+    var kept = 0;
+    var bytes = 0;
+    for (final (file, stat) in candidates) {
+      kept++;
+      bytes += stat.size;
+      final drop =
+          stat.modified.isBefore(cutoff) ||
+          (maxRecordings > 0 && kept > maxRecordings) ||
+          (maxBytes > 0 && kept > 1 && bytes > maxBytes) ||
+          (await _summarize(file))?.eventCount == 0;
+      if (drop && await delete(file)) deleted++;
+    }
+    return deleted;
+  }
+
+  /// Deletes a recording and its marks sidecar. False when it was not there
+  /// or could not be deleted.
+  Future<bool> delete(File file) async {
+    _index.remove(file.path);
+    _index.remove(file.absolute.path);
+    try {
+      final sidecar = MarkStore.sidecarFor(file);
+      if (await sidecar.exists()) await sidecar.delete();
+      if (!await file.exists()) return false;
+      await file.delete();
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Deletes every recording of [directory] but [exclude], with their
+  /// sidecars. Returns how many were deleted.
+  Future<int> deleteAll({Set<String> exclude = const {}}) async {
+    var deleted = 0;
+    for (final file in await _directoryFiles()) {
+      if (exclude.contains(file.path)) continue;
+      if (await delete(file)) deleted++;
     }
     return deleted;
   }

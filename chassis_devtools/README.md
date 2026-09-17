@@ -5,7 +5,7 @@
 
 Development tooling for **[chassis_telemetry](https://pub.dev/packages/chassis_telemetry)**: the viewer, and the sinks that feed it.
 
-* **`dart run chassis_devtools:viewer`** — serves the chassis viewer on `http://127.0.0.1:9137`: a live map of the app, a scrubbable timeline, and a typed event inspector. It accepts running apps over WebSocket, records every live session under `~/.chassis/traces` (30-day retention), and opens trace files given as arguments or dropped on the home screen.
+* **`dart run chassis_devtools:viewer`** — serves the chassis viewer on `http://127.0.0.1:9137`: a live map of the app, a scrubbable timeline, and a typed event inspector. It accepts running apps over WebSocket, records every live session under `~/.chassis/traces` — the flight recorder behind the viewer: the trace of a bug you did not plan to record is still there — keeping the newest 30, under 200 MB, for 30 days (`--max-recordings`, `--max-size`, `--no-persist`; a session that ends without an event is not kept), and opens trace files given as arguments or dropped on the home screen. Recordings can be deleted from the home screen, one by one or all at once.
 * **`dart run chassis_devtools:query`** — the same answers in the terminal, for humans and coding agents: session digest, events after a cursor, the causal chain of a dispatch, a ViewModel's state and its diff, errors, the architecture map. Compact text by default, `--format json` on request; talks to the running viewer, or reads a trace file with `--file`.
 * **`LiveSink`** — streams the running app to the viewer (the app connects; buffered and auto-reconnecting while the viewer is down).
 * **`TraceFileSink`** — writes the session to an NDJSON file as it happens.
@@ -42,6 +42,8 @@ dart run chassis_devtools:viewer [options] [trace files...]
   -p, --port        Port to listen on (default 9137)
       --host        Address to bind (default 127.0.0.1)
       --traces-dir  Where live sessions are recorded and listed from (default ~/.chassis/traces)
+      --max-recordings  How many recordings to keep, newest first (default 30; 0: no bound)
+      --max-size    Total size of the recordings kept, in MB (default 200; 0: no bound)
       --map         A static map.json (from chassis_builder) to serve
       --[no-]persist  Record live sessions to disk (default on)
       --[no-]open     Open the viewer in the browser (default on)

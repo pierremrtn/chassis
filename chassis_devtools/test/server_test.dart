@@ -71,6 +71,27 @@ Future<Object?> getJson(Uri url) async {
   }
 }
 
+Future<(int, Object?)> delete(Uri url) async {
+  final client = HttpClient();
+  try {
+    final request = await client.deleteUrl(url);
+    final response = await request.close();
+    final body = await utf8.decodeStream(response);
+    return (response.statusCode, body.isEmpty ? null : jsonDecode(body));
+  } finally {
+    client.close();
+  }
+}
+
+/// Polls [condition] for up to two seconds.
+Future<void> waitFor(FutureOr<bool> Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  while (!await condition()) {
+    if (DateTime.now().isAfter(deadline)) fail('condition not met in time');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
 Future<(int, String, String?)> get(Uri url) async {
   final client = HttpClient();
   try {
@@ -399,12 +420,155 @@ void main() {
     final old = File(p.join(dir.path, 'old.chassis-trace.ndjson'))
       ..writeAsStringSync(TraceCodec.encodeHeaderLine(header));
     old.setLastModifiedSync(DateTime.now().subtract(const Duration(days: 40)));
-    File(p.join(dir.path, 'new.chassis-trace.ndjson'))
-        .writeAsStringSync(TraceCodec.encodeHeaderLine(header));
+    // With an event: a recording without one is dropped whatever its age.
+    File(p.join(dir.path, 'new.chassis-trace.ndjson')).writeAsStringSync(
+      '${TraceCodec.encodeHeaderLine(header)}\n'
+      '${TraceCodec.encodeEventLine(event(1))}\n',
+    );
     final deleted = await server.store.prune();
     expect(deleted, 1);
     expect(old.existsSync(), isFalse);
   });
+
+  test('prune keeps the newest recordings within the bounds', () async {
+    final dir = Directory(p.join(tmp.path, 'traces'))..createSync();
+    final files = <File>[];
+    for (var i = 0; i < 5; i++) {
+      final file = File(p.join(dir.path, 'r$i.chassis-trace.ndjson'))
+        ..writeAsStringSync(
+          '${TraceCodec.encodeHeaderLine(header)}\n'
+          '${TraceCodec.encodeEventLine(event(1))}\n',
+        );
+      file.setLastModifiedSync(
+        DateTime.now().subtract(Duration(minutes: 5 - i)),
+      );
+      files.add(file);
+    }
+    final marks = File(p.join(dir.path, 'r0.marks.json'))
+      ..writeAsStringSync('[]');
+    final empty = File(p.join(dir.path, 'empty.chassis-trace.ndjson'))
+      ..writeAsStringSync('${TraceCodec.encodeHeaderLine(header)}\n')
+      ..setLastModifiedSync(DateTime.now().subtract(const Duration(hours: 1)));
+
+    // The newest three, whatever their age; the sidecar goes with its
+    // trace; a recording without events goes too, unless it is being written.
+    final byCount = TraceStore(directory: dir, maxRecordings: 3);
+    expect(await byCount.prune(exclude: {empty.path}), 2);
+    expect(
+      [for (final f in files) f.existsSync()],
+      [false, false, true, true, true],
+    );
+    expect(marks.existsSync(), isFalse);
+    expect(empty.existsSync(), isTrue);
+    expect(await byCount.prune(), 1);
+    expect(empty.existsSync(), isFalse);
+
+    // Under the size cap: room for two, oldest first out.
+    final size = files[4].lengthSync();
+    final bySize = TraceStore(
+      directory: dir,
+      maxRecordings: 0,
+      maxBytes: size * 2 + 1,
+    );
+    expect(await bySize.prune(), 1);
+    expect(
+      [for (final f in files) f.existsSync()],
+      [false, false, false, true, true],
+    );
+  });
+
+  test(
+    'a session that ends without an event is dropped, file included',
+    () async {
+      final viewer = await ViewerClient.connect(base);
+      await viewer.next('hello');
+      final app = await connectApp();
+      app.add(TraceCodec.encodeHeaderLine(header));
+      await viewer.next('session-started');
+      final file = server.store.fileFor(header);
+      // The header reaches the disk before the app leaves.
+      await waitFor(() => file.existsSync());
+      await app.close();
+      await viewer.next('session-ended');
+      await waitFor(() => !file.existsSync());
+      expect(await getJson(base.resolve('/api/sessions')), isEmpty);
+      await viewer.close();
+    },
+  );
+
+  test(
+    'DELETE removes a recording and its marks, never a live session',
+    () async {
+      final dir = Directory(p.join(tmp.path, 'traces'))..createSync();
+      final file = File(p.join(dir.path, 'old.chassis-trace.json'))
+        ..writeAsStringSync(
+          TraceCodec.encodeJson(Trace(header: header, events: [event(1)])),
+        );
+      final marks = File(p.join(dir.path, 'old.marks.json'))
+        ..writeAsStringSync('[]');
+      final url = base.resolve('/api/sessions/file:old.chassis-trace.json');
+      final r1 = await delete(url);
+      expect(r1.$1, 200);
+      expect(r1.$2, {'deleted': 1});
+      expect(file.existsSync(), isFalse);
+      expect(marks.existsSync(), isFalse);
+      expect((await delete(url)).$1, 404);
+
+      final app = await connectApp();
+      app.add(TraceCodec.encodeHeaderLine(header));
+      app.add(TraceCodec.encodeEventLine(event(1)));
+      await waitFor(() async {
+        final sessions = await getJson(base.resolve('/api/sessions')) as List;
+        return sessions.isNotEmpty &&
+            (sessions.single as Map)['eventCount'] == 1;
+      });
+      expect((await delete(base.resolve('/api/sessions/live-1'))).$1, 409);
+
+      // Ended: deletable, from memory and from disk.
+      await app.close();
+      await waitFor(() async {
+        final sessions = await getJson(base.resolve('/api/sessions')) as List;
+        return (sessions.single as Map)['live'] == false;
+      });
+      final recording = server.store.fileFor(header);
+      final r2 = await delete(base.resolve('/api/sessions/live-1'));
+      expect(r2.$1, 200);
+      expect(r2.$2, {'deleted': 1});
+      expect(await getJson(base.resolve('/api/sessions')), isEmpty);
+      expect(recording.existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'DELETE /api/sessions clears the recordings, not the live session',
+    () async {
+      final dir = Directory(p.join(tmp.path, 'traces'))..createSync();
+      for (final name in ['a', 'b']) {
+        File(p.join(dir.path, '$name.chassis-trace.json')).writeAsStringSync(
+          TraceCodec.encodeJson(Trace(header: header, events: [event(1)])),
+        );
+      }
+      final app = await connectApp();
+      app.add(TraceCodec.encodeHeaderLine(header));
+      app.add(TraceCodec.encodeEventLine(event(1)));
+      await waitFor(() async {
+        final sessions = await getJson(base.resolve('/api/sessions')) as List;
+        return sessions.length == 3;
+      });
+      // The live recording is on disk (the writer flushed) and is spared.
+      await waitFor(() => server.store.fileFor(header).existsSync());
+      final r = await delete(base.resolve('/api/sessions'));
+      expect(r.$1, 200);
+      expect(r.$2, {'deleted': 2});
+      final sessions = await getJson(base.resolve('/api/sessions')) as List;
+      expect(sessions, hasLength(1));
+      expect((sessions.single as Map)['live'], isTrue);
+      expect(dir.listSync().whereType<File>().map((f) => p.basename(f.path)), [
+        p.basename(server.store.fileFor(header).path),
+      ]);
+      await app.close();
+    },
+  );
 
   test('/api/map serves the configured map or 404', () async {
     expect((await get(base.resolve('/api/map'))).$1, 404);

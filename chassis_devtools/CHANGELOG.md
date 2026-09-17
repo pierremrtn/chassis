@@ -20,3 +20,7 @@
   events with their source, context, and stack head; the viewer draws them
   as a row above the timeline's tracks, lists them in the Errors tab, and
   inspects them like any event.
+- Recordings: the store keeps the newest 30, under 200 MB, for 30 days
+  (`--max-recordings`, `--max-size`; a session that ends without an event
+  is not kept); `DELETE /api/sessions/:id` and `DELETE /api/sessions`
+  remove recordings — never a live session — from the home screen too.

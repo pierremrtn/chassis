@@ -29,6 +29,16 @@ Future<void> main(List<String> arguments) async {
           '(default: ~/.chassis/traces)',
     )
     ..addOption(
+      'max-recordings',
+      defaultsTo: '30',
+      help: 'How many recordings to keep, newest first (0: no bound).',
+    )
+    ..addOption(
+      'max-size',
+      defaultsTo: '200',
+      help: 'Total size of the recordings kept, in MB (0: no bound).',
+    )
+    ..addOption(
       'map',
       help:
           'The static map to serve (chassis_map.json from chassis_builder).\n'
@@ -87,6 +97,13 @@ Future<void> main(List<String> arguments) async {
     }
     traces.add(file);
   }
+  final maxRecordings = int.tryParse(args.option('max-recordings')!);
+  final maxSizeMb = int.tryParse(args.option('max-size')!);
+  if (maxRecordings == null || maxSizeMb == null) {
+    stderr.writeln('--max-recordings and --max-size must be numbers');
+    exitCode = 64;
+    return;
+  }
   final tracesDir = args.option('traces-dir');
   final uiDir = args.option('ui-dir');
   final mapPath =
@@ -99,6 +116,8 @@ Future<void> main(List<String> arguments) async {
           ? defaultTracesDirectory()
           : Directory(tracesDir),
       files: traces,
+      maxRecordings: maxRecordings,
+      maxBytes: maxSizeMb * 1024 * 1024,
     ),
     uiDirectory: uiDir == null ? await packagedUiDirectory() : Directory(uiDir),
     persist: args.flag('persist'),
@@ -120,7 +139,8 @@ Future<void> main(List<String> arguments) async {
     ..writeln('apps connect to ws://${args.option('host')}:$port/ws/app')
     ..writeln(
       'recordings      '
-      '${server.persist ? server.store.directory?.path : '(persistence off)'}',
+      '${server.persist ? '${server.store.directory?.path} '
+                '(${server.store.policyDescription})' : '(persistence off)'}',
     )
     ..writeln(
       'static map      '
