@@ -116,7 +116,7 @@ void main() {
 }
 ```
 
-`chassis_telemetry` is a regular dependency (the recorder ships in the app; `MemorySink` keeps the last events for an error report); `chassis_devtools` is a dev-time dependency wired behind `kDebugMode`. Give state classes a `toJson()` so their fields show in the viewer and in `query state`; keys named like secrets (`password`, `token`, ...) are redacted before they reach any sink.
+`chassis_telemetry` is a regular dependency (the recorder ships in the app; `MemorySink` keeps the last events for an error report); `chassis_devtools` is a dev-time dependency wired behind `kDebugMode`. The errors nobody caught — a widget's build that threw, an unawaited future that failed — are in the trace next to the flows they interrupted: the recorder chains onto `FlutterError.onError` and `PlatformDispatcher.onError` and calls the handlers that were there afterwards, so the red screen and a crash reporter keep working (`captureUncaughtErrors: false` opts out). Give state classes a `toJson()` so their fields show in the viewer and in `query state`; keys named like secrets (`password`, `token`, ...) are redacted before they reach any sink.
 
 The **static map** is the one legitimate `build.yaml` of a Chassis app — it opts in to the `chassis_map` builder, which writes `chassis_map.json` (the ViewModels, messages, handlers, ports, and implementations with their `file:line`) at the package root:
 

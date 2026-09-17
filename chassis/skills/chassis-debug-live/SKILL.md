@@ -28,6 +28,7 @@ The vocabulary the output uses:
 - **Policy outcome** — how the `RunPolicy` arbitrated a request: `immediate`, `queued` (sequential), `debounced` (restartable with a window), `dropped` (droppable while another run is in flight — `winner #k` names the run whose result it rides). A `resultReceived` with `invalidation superseded` or `disposed` arrived but was not reported to the callbacks.
 - **`stateChanged`** carries only the next state; the previous one is the ViewModel's last state. `state <vm> --diff` computes the difference; `dispatch` attributes each state change to the flow whose event preceded it on the same ViewModel.
 - **Payloads** — states, params, results are encoded best-effort: objects with `toJson()` show their fields, others show as `Type(toString)`. `Instance of 'TodoState'` means the state class has no `toJson()` — add one (hand-written is fine) before investigating state contents.
+- **`uncaughtError`** — an error nobody caught, outside any flow: `source framework` (the framework reported it — a widget's build, a layout, a gesture callback; `context` says which), `isolate` (left unhandled in the root isolate — an unawaited future), or `manual` (`Telemetry.error`). No ViewModel, no dispatch: the events before it are its context. Recorded by default (`captureUncaughtErrors: false` opts out); `coalesced` counts the identical repeats dropped within a second.
 
 ## Prerequisites
 
@@ -51,9 +52,9 @@ dart run chassis_devtools:query --file bug.chassis-trace.json overview
 
 ## Workflow
 
-- [ ] **Step 1 — Take the bearings.** `query overview`: which ViewModels are alive, which messages were dispatched and how they went (errors, dropped, debounced, superseded, median durations), how many errors. Then `query errors` — an existing error often is the bug.
+- [ ] **Step 1 — Take the bearings.** `query overview`: which ViewModels are alive, which messages were dispatched and how they went (errors, dropped, debounced, superseded, median durations), how many errors. Then `query errors` — an existing error often is the bug; an `uncaughtError` is one the UI may have hidden behind a red box or a screen that stopped updating.
 - [ ] **Step 2 — Mark, reproduce, follow.** `query mark start` prints the cursor (`mark #32 …`). Reproduce the bug — drive the simulator yourself when you can, otherwise ask the human to do it now — while `query events --after-seq 32 --follow` waits; it returns once the app has been idle for 3 s (or at 60 s). A flow whose handler is still running when the idle rule fires shows no `resultReceived` yet: follow again from the last `seq` printed. Then `query mark end` so the window is on record.
-- [ ] **Step 3 — Find the suspicious flow.** In the followed events, look for what is missing or wrong: a `dispatchRequested` without a `dispatchSent` (policy), a `policyOutcome dropped` / `debounced` where an `immediate` was expected, a `resultReceived` carrying `AsyncError` or `invalidation superseded`, a `watchEmission` not followed by a `stateChanged`, or no dispatch at all (the widget never called the ViewModel). `query errors --after-seq 212` isolates the failures of the window.
+- [ ] **Step 3 — Find the suspicious flow.** In the followed events, look for what is missing or wrong: a `dispatchRequested` without a `dispatchSent` (policy), a `policyOutcome dropped` / `debounced` where an `immediate` was expected, a `resultReceived` carrying `AsyncError` or `invalidation superseded`, a `watchEmission` not followed by a `stateChanged`, no dispatch at all (the widget never called the ViewModel), or an `uncaughtError` right after a `stateChanged` or a `watchEmission` (the widget could not render what it received). `query errors --after-seq 212` isolates the failures of the window.
 - [ ] **Step 4 — Read the chain.** `query dispatch <id>`: steps with the time between them, params, the result, and the state changes and events the flow caused. This tells whether the handler ran, what it returned, and what the ViewModel did with it.
 - [ ] **Step 5 — Read the state.** `query state <ViewModel> --at-seq <seq of the resultReceived> --diff`: the state in force right after the flow, and what changed since the previous state. A result that arrived with no matching field change points at the callback (`onSuccess` / `onState`) or at the `copyWith`.
 - [ ] **Step 6 — Locate the source.** `query describe <Handler or Message>`: `source lib/…:line`, the edges around it with their provenance, the registry entry. Open that file now, not before.
@@ -112,6 +113,16 @@ effects
 
 The error type, its message, the shape of the chain, and the top of the stack trace: enough to know the handler ran and the repository threw. `query dispatch 13` shows the params and the state the ViewModel set afterwards (`AsyncError` with the previous data kept, or not).
 
+**An uncaught error** (`query errors`):
+
+```
+#89     +00:00.417   uncaughtError      FlutterError · A JournalViewModel was used afte…
+  FlutterError · A JournalViewModel was used after being disposed.
+  framework · fatal · widgets library · building JournalScreen(dirty)
+```
+
+No flow, no chain, no ViewModel column: the third line says who caught it (the framework, in `widgets library`, while `building JournalScreen(dirty)`) and whether it is a bug (`fatal` — an `Error`) or an expected failure (`non-fatal` — an `Exception`); the head of the stack trace follows, and names the file to open. The cause is in the events before it: here #88 is `viewModelDisposed JournalViewModel#1`, so a widget still bound to the disposed ViewModel rebuilt. An `isolate` source is an unawaited future or a callback outside the framework; `+3 identical` means the same error repeated within a second and was recorded once.
+
 **A state diff** (`query state JournalViewModel --at-seq 18 --diff`):
 
 ```
@@ -149,6 +160,7 @@ edges
 - **DO** read the chain (`dispatch`) and the state diff (`state --diff`) before deciding whether the bug is in the handler, the ViewModel callback, the policy, or the widget. *Each has its own signature: a wrong result is the handler; a right result with a wrong state is the callback; a request without a dispatch is the policy; no request at all is the widget.*
 - **DO** treat a `dropped` or `debounced` outcome as a `RunPolicy` question, not a handler bug. *The policy did what it was asked. Check the policy the ViewModel passes to `run`/`read` against the interaction it serves (`chassis-create-view-model`, `chassis-optimistic-update`).*
 - **DO** treat `invalidation superseded` as expected for a `restartable` read whose newer request won. *The older result was discarded by design; the newer flow carries the state.*
+- **DO** read an `uncaughtError` with the events before it — the last `stateChanged` or `watchEmission` is what the widget was rendering; a `viewModelDisposed` means a widget outlived its ViewModel. *No flow leads to it; time does. The stack head names the file, the trace names the state.*
 - **DO** write the failing test from the observed sequence — the exact params, the exact result or error, the exact state before and after — before fixing. *The trace is the reproduction; the test keeps it.*
 - **DO** verify the fix at runtime with a new mark and the same commands. *A test proves the logic; the followed events prove the app.*
 - **DO** report a `runtime-only` edge shown by `map` or `describe`. *The static map missed a dispatch the app made — a blind spot of the analysis worth a note, not a bug in the app.*
@@ -159,7 +171,7 @@ edges
 
 ## Boundary
 
-This skill covers the telemetry channel only. Building, hot reload, `pub`, the widget tree, Dart analysis errors, and runtime exceptions outside a dispatch belong to the Dart and Flutter tooling (the Dart MCP server, `flutter run`, `dart analyze`). Driving the UI to reproduce belongs to the simulator tooling. Writing the tests belongs to `chassis-write-handler-test` and `chassis-test-view-model`; wiring telemetry belongs to `chassis-bootstrap-app`.
+This skill covers the telemetry channel only. Building, hot reload, `pub`, the widget tree, and Dart analysis errors belong to the Dart and Flutter tooling (the Dart MCP server, `flutter run`, `dart analyze`). A runtime exception outside a dispatch is in the trace as an `uncaughtError` unless the app opted out (`captureUncaughtErrors: false`), in which case the console is the only place it shows. Driving the UI to reproduce belongs to the simulator tooling. Writing the tests belongs to `chassis-write-handler-test` and `chassis-test-view-model`; wiring telemetry belongs to `chassis-bootstrap-app`.
 
 The channel is read-only: nothing can be dispatched into the app from here. To exercise a handler with chosen inputs, write a handler test; to exercise the whole app, drive its UI.
 
@@ -279,6 +291,12 @@ $ dart run chassis_devtools:query --file evolveme.chassis-trace.json errors
 #82     +00:00.400   resultReceived     DeleteMealCommand · AsyncError · StateError · B…  JournalViewModel#1  flow #15
   StateError · Bad state: journal entry 8f21-b0 was already removed
   dispatchRequested → queued → dispatchSent → AsyncError<void> · total 47 ms
+#89     +00:00.417   uncaughtError      FlutterError · A JournalViewModel was used afte…
+  FlutterError · A JournalViewModel was used after being disposed.
+  framework · fatal · widgets library · building JournalScreen(dirty)
+#90     +00:00.417   uncaughtError      SyncFailure · SyncException: journal sync faile…
+  SyncFailure · SyncException: journal sync failed: 503 Service Unavailable
+  isolate · non-fatal
 
 $ dart run chassis_devtools:query --file evolveme.chassis-trace.json state JournalViewModel --at-seq 71 --diff
 JournalViewModel#1 · disposed
@@ -297,7 +315,7 @@ diff vs #68
 ~ summary: AsyncLoading<DailySummary> → AsyncError<DailySummary> · TimeoutFailure
 ```
 
-The summary read timed out; the ViewModel kept the previous summary inside the `AsyncError` (`previous`), so the UI can show the stale value with an error badge — the question for the code is whether the widget renders `AsyncError(previous: ...)` that way (`chassis-render-async-state`). The second error is a double delete queued by a `sequential` policy: the second run found the entry gone. Both chains name their handler; `describe DeleteMealHandler` gives the file to open.
+The summary read timed out; the ViewModel kept the previous summary inside the `AsyncError` (`previous`), so the UI can show the stale value with an error badge — the question for the code is whether the widget renders `AsyncError(previous: ...)` that way (`chassis-render-async-state`). The second error is a double delete queued by a `sequential` policy: the second run found the entry gone. Both chains name their handler; `describe DeleteMealHandler` gives the file to open. The last two are outside any flow: a widget rebuilt against the disposed `JournalViewModel` (the framework caught it, `fatal`), and a background sync failed in the root isolate (`non-fatal`) — their stack heads, not a chain, say where.
 
 ## Claude Code Note
 
