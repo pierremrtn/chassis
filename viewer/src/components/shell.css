@@ -37,8 +37,19 @@
   padding: 0 8px 0 4px;
   margin-left: -4px;
   border-radius: var(--radius);
-  font-size: 13px;
-  min-width: 120px;
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 0;
+}
+.topbar__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar__env {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--fg-3);
 }
 .topbar__app:hover {
   background: var(--bg-hover);
@@ -88,7 +99,7 @@
   gap: 5px;
   height: 24px;
   padding: 0 9px;
-  color: var(--fg-3);
+  color: var(--fg-2);
   border-right: 1px solid var(--border);
 }
 .segmented button:last-child {
@@ -101,6 +112,7 @@
 .segmented button.on {
   background: var(--bg-selected);
   color: var(--fg);
+  box-shadow: inset 0 0 0 1px rgba(124, 130, 242, 0.16);
 }
 .segmented button:hover {
   color: var(--fg);

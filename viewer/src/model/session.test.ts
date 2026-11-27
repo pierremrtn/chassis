@@ -8,7 +8,7 @@ import { buildGraph, layoutGraph, vmNodeId, msgNodeId, handlerNodeId, LAYER_OF }
 import { describeEvent, payloadOf } from './describe'
 import { aliveEvents, applyEvents, buildSession, createSession, previousState, tracksOf } from './session'
 
-const fixturePath = resolve(__dirname, '../../../chassis_telemetry/test/fixtures/sample.chassis-trace.json')
+const fixturePath = resolve(__dirname, '../../../chassis_trace/test/fixtures/sample.chassis-trace.json')
 const parsed = parseTrace(readFileSync(fixturePath, 'utf8'))
 
 describe('session model', () => {

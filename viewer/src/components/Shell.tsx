@@ -2,6 +2,7 @@ import { Bug, Circle, Download, Eraser, Network, Square } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { useStore } from '../store/store'
+import { DEMO } from '../config'
 import { formatClock, formatCount } from '../trace/time'
 import './shell.css'
 
@@ -31,16 +32,14 @@ function TopBar() {
   const stopRecording = useStore((s) => s.stopRecording)
   const clearTrace = useStore((s) => s.clearTrace)
   const saveTrace = useStore((s) => s.saveTrace)
-  const openSession = useStore((s) => s.openSession)
   const navigate = useStore((s) => s.navigate)
-  const sessions = useStore((s) => s.sessions)
   void version
 
   const app = model?.session.app ?? '—'
   const env = model?.session.environment
   const isLive = source?.kind === 'live'
   const inSession = route.name === 'session' && model !== null
-  const status: 'live' | 'recorded' | 'disconnected' | null = !model
+  const status: 'live' | 'recorded' | 'disconnected' | null = !inSession
     ? serverStatus === 'open'
       ? null
       : 'disconnected'
@@ -49,7 +48,6 @@ function TopBar() {
         ? 'live'
         : 'disconnected'
       : 'recorded'
-  const liveCandidate = !model ? sessions.find((s) => s.live) : undefined
   const count = model?.events.length ?? 0
   const length = model ? `${formatClock(model.endT).slice(0, 8)} · ${formatCount(count)}` : ''
 
@@ -65,11 +63,11 @@ function TopBar() {
         </span>
         {inSession ? (
           <>
-            <span className="mono">{app}</span>
+            <span className="topbar__name">{app}</span>
             {env && (
               <>
                 <span className="topbar__dot">·</span>
-                <span className="mono dim">{env}</span>
+                <span className="topbar__env">{env}</span>
               </>
             )}
           </>
@@ -77,25 +75,20 @@ function TopBar() {
           <span className="dim">chassis viewer</span>
         )}
       </button>
-      {status && (
-        <span className={`badge ${status}`}>
+      {(DEMO || status) && (
+        <span className={`badge ${DEMO ? 'recorded' : status}`}>
           <span className="dot" />
-          {status === 'live' ? 'LIVE' : status === 'recorded' ? 'RECORDED' : 'DISCONNECTED'}
+          {DEMO ? 'DEMO' : status === 'live' ? 'LIVE' : status === 'recorded' ? 'RECORDED' : 'DISCONNECTED'}
         </span>
-      )}
-      {!model && liveCandidate && (
-        <button className="btn small primary" onClick={() => void openSession(liveCandidate.id)}>
-          <Circle /> Open live {liveCandidate.app ?? 'app'}
-        </button>
       )}
       {inSession && (
         <>
           <span className="topbar__sep" />
           <div className="segmented" title="Overview: the project's architecture. Debug: the session in time.">
-            <button className={mode === 'overview' ? 'on' : ''} onClick={() => setMode('overview')}>
+            <button className={mode === 'overview' ? 'on' : ''} aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>
               <Network /> Overview
             </button>
-            <button className={mode === 'debug' ? 'on' : ''} onClick={() => setMode('debug')}>
+            <button className={mode === 'debug' ? 'on' : ''} aria-pressed={mode === 'debug'} onClick={() => setMode('debug')}>
               <Bug /> Debug
             </button>
           </div>

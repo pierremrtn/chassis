@@ -7,6 +7,8 @@ import { useStore } from '../../store/store'
 import { formatClock, formatDuration, formatTick } from '../../trace/time'
 import type { TraceEvent } from '../../trace/types.gen'
 import { Band } from '../bands/Band'
+import { FloatingTooltip, HelpContent } from '../help/HelpTip'
+import { outcomeHelp, policyHelp, supersededHelp, type HelpInfo } from '../help/policyHelp'
 import { changedFieldsOf, fieldsLabel, logDetail, stepLog } from '../events/logRows'
 import { OverlayScrollbar } from '../scroll/OverlayScrollbar'
 import './timeline.css'
@@ -45,12 +47,13 @@ type Rect = [x0: number, y0: number, x1: number, y1: number]
  * Something under the cursor: a flow span (or its policy badge), or a mark —
  * a state change, a sent event, a watch emission — identified by its event.
  */
-type Hit = { kind: 'flow'; flow: Flow; rect: Rect } | { kind: 'mark'; seq: number; t: number; rect: Rect }
+type Hit = { kind: 'flow'; flow: Flow; rect: Rect; help?: HelpInfo } | { kind: 'mark'; seq: number; t: number; rect: Rect }
 
 interface Badge {
   t: number
   text: string
   flow: Flow
+  help?: HelpInfo
 }
 
 interface Row {
@@ -102,7 +105,7 @@ function badgesOf(runs: Flow[]): Badge[] {
     if (flow.decision === 'dropped') {
       badges.push({ t: flow.requestedAt, text: `dropped #${flow.id} → winner #${flow.winnerDispatchId ?? '?'}`, flow })
     } else if (flow.invalidation === 'superseded') {
-      badges.push({ t: flow.resultAt ?? flow.requestedAt, text: 'superseded', flow })
+      badges.push({ t: flow.resultAt ?? flow.requestedAt, text: 'superseded', flow, help: supersededHelp(flow) })
     } else if (flow.decision === 'queued') {
       badges.push({ t: flow.requestedAt, text: `queued #${flow.id}`, flow })
     }
@@ -452,7 +455,7 @@ export function TimelineBand() {
       ]
       return steps.find((s) => s >= target) ?? steps[steps.length - 1]!
     })()
-    ctx.fillStyle = '#0d0f16'
+    ctx.fillStyle = css.getPropertyValue('--bg-band').trim()
     ctx.fillRect(GUTTER, 0, plotW, RULER_H)
     ctx.font = mono
     ctx.textBaseline = 'middle'
@@ -463,7 +466,7 @@ export function TimelineBand() {
       ctx.moveTo(Math.round(x) + 0.5, RULER_H)
       ctx.lineTo(Math.round(x) + 0.5, H)
       ctx.stroke()
-      ctx.fillStyle = '#6b7389'
+      ctx.fillStyle = css.getPropertyValue('--fg-3').trim()
       ctx.fillText(formatTick(t), x + 5, RULER_H / 2)
     }
     ctx.strokeStyle = '#1d2130'
@@ -639,7 +642,7 @@ export function TimelineBand() {
           ctx.stroke()
           ctx.fillStyle = '#f0d96a'
           ctx.fillText(b.text, x + 6, by + BADGE_H / 2)
-          areaHits.current.push({ kind: 'flow', flow: b.flow, rect: [x, by, x + tw, by + BADGE_H] })
+          areaHits.current.push({ kind: 'flow', flow: b.flow, rect: [x, by, x + tw, by + BADGE_H], help: b.help })
           lastBadgeEnd = x + tw
         }
         ctx.font = mono
@@ -1174,7 +1177,7 @@ function OverviewStrip({
         <span className="timeline__right">
           <div className="segmented" title="Playback speed">
             {PLAYBACK_SPEEDS.map((speed) => (
-              <button key={speed} className={playbackSpeed === speed ? 'on' : ''} onClick={() => setPlaybackSpeed(speed)}>
+              <button key={speed} className={playbackSpeed === speed ? 'on' : ''} aria-pressed={playbackSpeed === speed} onClick={() => setPlaybackSpeed(speed)}>
                 {speed}×
               </button>
             ))}
@@ -1234,8 +1237,10 @@ function ErrorsLabel({ count, height }: { count: number; height: number }) {
 
 function HitTooltip({ hit, model, at }: { hit: Hit; model: SessionModel; at: { x: number; y: number } }) {
   const lines: { text: string; cls: string }[] = []
+  let help: HelpInfo | undefined
   if (hit.kind === 'flow') {
     const flow = hit.flow
+    help = hit.help ?? (flow.decision ? outcomeHelp(flow.decision, flow) : flow.policy ? policyHelp(flow.policy, flow) : undefined)
     lines.push({ text: `#${flow.id} ${flow.messageType}`, cls: 'k-' + flow.kind })
     lines.push({ text: `${flow.kind} · ${flow.vm.type} · ${flow.status}`, cls: 'dim' })
     if (flow.policy) {
@@ -1252,6 +1257,7 @@ function HitTooltip({ hit, model, at }: { hit: Hit; model: SessionModel; at: { x
     const event = eventBySeq(model, hit.seq)
     if (!event) return null
     const d = describeEvent(model, event)
+    if (event.kind === 'policyOutcome') help = outcomeHelp(event.decision, d.flow, event.winnerDispatchId)
     lines.push({ text: `${event.kind}${d.flowId !== null ? ` #${d.flowId}` : ''} · ${d.subject}`, cls: d.isError ? 'k-error' : d.kindClass })
     lines.push({ text: `${d.owner ? `${d.owner} · ` : ''}${formatClock(event.t)}`, cls: 'dim' })
     if (event.kind === 'stateChanged') {
@@ -1262,15 +1268,13 @@ function HitTooltip({ hit, model, at }: { hit: Hit; model: SessionModel; at: { x
       if (detail) lines.push({ text: detail, cls: d.isError ? 'k-error' : 'dim' })
     }
   }
-  const style: React.CSSProperties = { left: at.x + 14, top: at.y + 14 }
   return (
-    <div className="timeline__tooltip mono" style={style}>
-      {lines.map((l, i) => (
-        <div key={i} className={l.cls}>
-          {l.text}
-        </div>
-      ))}
-    </div>
+    <FloatingTooltip anchor={{ left: at.x + 14, right: at.x + 14, top: at.y, bottom: at.y }} passive>
+      <div className={`timeline__tooltipContext mono${help ? ' with-help' : ''}`}>
+        {lines.map((l, i) => <div key={i} className={l.cls}>{l.text}</div>)}
+      </div>
+      {help && <HelpContent info={help} />}
+    </FloatingTooltip>
   )
 }
 

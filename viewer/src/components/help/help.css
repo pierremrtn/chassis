@@ -1,0 +1,77 @@
+.helpTip--label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  text-align: left;
+  vertical-align: baseline;
+  cursor: help;
+  border-radius: 3px;
+}
+.helpTip__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline dotted rgba(232, 200, 74, 0.45);
+  text-underline-offset: 3px;
+}
+.helpTip--label > svg {
+  flex: none;
+  opacity: 0.7;
+}
+.helpTip--label:hover,
+.helpTip--label:focus-visible {
+  color: var(--c-policy);
+}
+.helpTooltip {
+  position: fixed;
+  z-index: 100;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.6;
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.5);
+}
+.helpTooltip.passive {
+  pointer-events: none;
+}
+.helpContent__title {
+  color: var(--c-policy);
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+.helpContent__summary {
+  display: block;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+}
+.helpContent p {
+  color: var(--fg-2);
+  margin: 6px 0 12px;
+}
+.helpContent__scope {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-strong);
+  color: var(--fg-3);
+  font-size: 11px;
+}
+.helpContent__scope .mono {
+  font-size: 10px;
+  color: var(--fg-2);
+}

@@ -1,4 +1,5 @@
 .events {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -6,17 +7,15 @@
 .events__head,
 .events__row {
   display: grid;
-  grid-template-columns: 84px minmax(200px, 1.1fr) minmax(220px, 1.5fr) 72px 180px 80px;
-  column-gap: 14px;
+  grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1.5fr) 66px 64px;
+  column-gap: 16px;
   align-items: center;
   padding: 0 16px;
 }
 .events__head {
   height: 30px;
   flex: none;
-  font-size: 10.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--fg-3);
   font-weight: 600;
   border-bottom: 1px solid var(--border);
@@ -35,8 +34,8 @@
   position: absolute;
   left: 0;
   right: 0;
-  height: 30px;
-  border-bottom: 1px solid var(--border);
+  height: var(--event-row-h);
+  border-bottom: 1px solid rgba(135, 145, 168, 0.08);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -52,18 +51,17 @@
 }
 .events__row.selected {
   background: var(--bg-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .events__row.error {
   background: rgba(238, 85, 102, 0.07);
 }
 .events__row.error.selected {
   background: rgba(238, 85, 102, 0.16);
+  box-shadow: inset 3px 0 0 var(--c-error);
 }
 .events__subject {
   color: var(--fg);
-  font-size: 13px;
-  font-weight: 500;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -72,11 +70,51 @@
 .events__subject .swatch {
   flex: none;
 }
+.events__text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.35;
+}
+.events__text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.events__name {
+  font-size: 12px;
+  font-weight: 500;
+}
+.events__owner {
+  color: var(--fg-3);
+  font-size: 11px;
+}
 .events__kind {
-  color: var(--fg-2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
 }
 .events__detail {
-  color: var(--fg-3);
+  color: var(--fg-2);
+  font-size: 11px;
+}
+.eventSymbol {
+  flex: none;
+}
+.events__time {
+  font-size: 11px;
+}
+.events__dispatch > span {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(135, 145, 168, 0.07);
+  color: var(--fg-2);
+  font-size: 11px;
 }
 .right {
   text-align: right;
@@ -94,7 +132,7 @@
   height: 20px;
   padding: 0 9px;
   border-radius: 4px;
-  color: var(--fg-3);
+  color: var(--fg-2);
   font-size: var(--fs-small);
   display: inline-flex;
   align-items: center;
@@ -110,11 +148,23 @@
 .tabs__count {
   font-family: var(--font-mono);
   font-size: 10px;
+  background: rgba(238, 85, 102, 0.12);
+  border-radius: 3px;
+  padding: 0 4px;
 }
 
 /* After the playhead: not happened yet, from the timeline's point of view. */
 .events__row.future:not(.selected) {
-  opacity: 0.45;
+  opacity: 0.65;
+}
+
+@container (max-width: 620px) {
+  .events__head,
+  .events__row {
+    grid-template-columns: 66px minmax(0, 1fr) minmax(0, 1.2fr) 52px 52px;
+    column-gap: 8px;
+    padding-inline: 10px;
+  }
 }
 
 /* The subject filter set from the inspector; click to lift it. */

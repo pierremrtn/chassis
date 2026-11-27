@@ -5,6 +5,7 @@
 // `modelVersion` is bumped whenever events are applied, and components
 // select it to re-render.
 import { create } from 'zustand'
+import { DEMO, sampleTraceUrl } from '../config'
 
 import {
   ViewerSocket,
@@ -192,7 +193,7 @@ function defaultFilters(): Filters {
     eventsTab: 'log',
     nodeKinds: new Set(ALL_NODE_KINDS),
     // Debugging asks what is alive now, not what the architecture holds.
-    mapShow: 'active',
+    mapShow: DEMO ? 'all' : 'active',
   }
 }
 
@@ -219,7 +220,8 @@ function bandsWith(s: Pick<ViewerState, 'bands'>, band: BandKey, collapsed: bool
 }
 
 export function routeFromLocation(): Route {
-  const m = /^\/session\/(.+)$/.exec(decodeURI(location.pathname))
+  const path = DEMO ? location.hash.slice(1) : location.pathname
+  const m = /^\/session\/(.+)$/.exec(decodeURI(path))
   if (m?.[1]) return { name: 'session', id: decodeURIComponent(m[1]) }
   return { name: 'home' }
 }
@@ -428,8 +430,8 @@ export const useStore = create<ViewerState>((set, get) => {
     focusRequest: null,
 
     navigate(route, replace = false) {
-      const path = pathFor(route)
-      if (location.pathname !== path) {
+      const path = `${DEMO ? '#' : ''}${pathFor(route)}`
+      if ((DEMO ? location.hash : location.pathname) !== path) {
         if (replace) history.replaceState(null, '', path)
         else history.pushState(null, '', path)
       }
@@ -437,6 +439,17 @@ export const useStore = create<ViewerState>((set, get) => {
     },
 
     boot() {
+      if (DEMO) {
+        const route = routeFromLocation()
+        set({ route })
+        if (!location.hash || route.name === 'session') void get().openSample()
+        window.addEventListener('popstate', () => {
+          const route = routeFromLocation()
+          set({ route })
+          if (route.name === 'session' && !get().model) void get().openSample()
+        })
+        return
+      }
       ensureSocket()
       void fetchStaticMap().then((staticMap) => {
         if (staticMap) set({ staticMap })
@@ -456,6 +469,7 @@ export const useStore = create<ViewerState>((set, get) => {
     },
 
     async refreshSessions() {
+      if (DEMO) return
       try {
         const sessions = await fetchSessions()
         set({ sessions, sessionsError: null })
@@ -470,6 +484,7 @@ export const useStore = create<ViewerState>((set, get) => {
     },
 
     async openSession(id) {
+      if (DEMO) return
       const s = get()
       if (s.source && 'id' in s.source && s.source.id === id && s.model) {
         s.navigate({ name: 'session', id })
@@ -503,9 +518,18 @@ export const useStore = create<ViewerState>((set, get) => {
 
     openLocalText(name, text) {
       try {
-        if (name.endsWith('.json') && text.includes('"chassis-map"')) {
-          get().loadStaticMapText(text)
-          return
+        if (text.includes('"chassis-map"')) {
+          // A trace may itself contain a map in its session header.
+          let document: { format?: string } | null = null
+          try {
+            document = JSON.parse(text)
+          } catch {
+            // NDJSON trace: parsed line by line below.
+          }
+          if (document?.format === 'chassis-map') {
+            get().loadStaticMapText(text)
+            return
+          }
         }
         const parsed = parseTrace(text)
         const model = buildSession(parsed.session, parsed.events, `local:${name}`)
@@ -513,14 +537,14 @@ export const useStore = create<ViewerState>((set, get) => {
         installSession(model, { kind: 'local', name }, false)
         get().navigate({ name: 'session', id: 'local' })
       } catch (e) {
-        set({ error: `Could not open ${name}: ${e instanceof Error ? e.message : String(e)}` })
+        set({ loading: null, error: `Could not open ${name}: ${e instanceof Error ? e.message : String(e)}` })
       }
     },
 
     async openSample() {
       set({ loading: 'Opening sample trace…', error: null })
       try {
-        const res = await fetch('/sample.chassis-trace.json')
+        const res = await fetch(sampleTraceUrl)
         if (!res.ok) throw new Error(`sample not found (${res.status})`)
         get().openLocalText('sample.chassis-trace.json', await res.text())
       } catch (e) {
@@ -536,6 +560,7 @@ export const useStore = create<ViewerState>((set, get) => {
     },
 
     async deleteRecording(id) {
+      if (DEMO) return
       try {
         if (id === 'all') {
           const n = await deleteRecordings()
@@ -555,7 +580,16 @@ export const useStore = create<ViewerState>((set, get) => {
     loadStaticMapText(text) {
       try {
         const staticMap = parseStaticMap(JSON.parse(text))
-        set({ staticMap })
+        const model = get().model
+        if (model) {
+          // A manual import belongs to this session and is saved with it.
+          model.session = { ...model.session, staticMap: { ...staticMap } }
+          if (liveHeader) liveHeader = { ...liveHeader, staticMap: { ...staticMap } }
+          model.version++
+          set({ modelVersion: model.version })
+        } else {
+          set({ staticMap })
+        }
         get().showToast(`Static map loaded · ${staticMap.nodes.length} nodes`)
       } catch (e) {
         set({ error: `Could not load map: ${e instanceof Error ? e.message : String(e)}` })

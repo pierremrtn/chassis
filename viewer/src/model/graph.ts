@@ -135,12 +135,15 @@ export function parseStaticMap(json: unknown): StaticMap {
 }
 
 /**
- * The static map, if it describes this session's app: a served map belongs
+ * Prefer the map attached to the session. Otherwise use the served map
+ * only if it describes this app: a served map belongs
  * to the directory the viewer was started from, not to every trace opened
  * in it. It fits when something the session observed is declared in it —
  * and stands until the session has observed anything at all.
  */
 export function staticMapFor(model: SessionModel | null, map: StaticMap | null): StaticMap | null {
+  const embedded = sessionStaticMap(model)
+  if (embedded) return embedded
   if (!map || !model) return map
   const observed = [
     ...model.handlers.keys(),
@@ -151,6 +154,16 @@ export function staticMapFor(model: SessionModel | null, map: StaticMap | null):
   if (observed.length === 0) return map
   const declared = new Set(map.nodes.map((n) => n.name))
   return observed.some((name) => declared.has(name)) ? map : null
+}
+
+function sessionStaticMap(model: SessionModel | null): StaticMap | null {
+  if (!model?.session.staticMap) return null
+  try {
+    return parseStaticMap(model.session.staticMap)
+  } catch {
+    // A newer map format must not prevent opening the runtime trace.
+    return null
+  }
 }
 
 // ── Ids ─────────────────────────────────────────────────────────────────
@@ -175,6 +188,7 @@ function emptyStats(): NodeStats {
 // ── Build ───────────────────────────────────────────────────────────────
 
 export function buildGraph(model: SessionModel | null, staticMap: StaticMap | null): Graph {
+  staticMap ??= sessionStaticMap(model)
   const nodes = new Map<string, GraphNode>()
   const edges = new Map<string, GraphEdge>()
   const stats = new Map<string, NodeStats>()

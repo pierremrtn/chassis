@@ -1,5 +1,5 @@
 import { AlignLeft, Filter, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 
 import { describeEvent, flowKindClass, searchTextOf } from '../../model/describe'
 import { flowOfEvent } from '../../model/session'
@@ -7,11 +7,14 @@ import { useStore, type EventsTab } from '../../store/store'
 import { formatClockShort, formatDuration } from '../../trace/time'
 import type { TraceEvent } from '../../trace/types.gen'
 import { Band } from '../bands/Band'
+import { HelpTip } from '../help/HelpTip'
+import { outcomeHelp, policyHelp } from '../help/policyHelp'
 import { OverlayScrollbar } from '../scroll/OverlayScrollbar'
 import { inLog, logDetail } from './logRows'
+import { EventSymbol, eventLabel } from './EventSymbol'
 import './events.css'
 
-const ROW_H = 30
+const ROW_H = 44
 const OVERSCAN = 12
 const TABS: { id: EventsTab; label: string }[] = [
   { id: 'log', label: 'Log' },
@@ -90,8 +93,11 @@ export function EventsBand() {
     const ro = new ResizeObserver(() => setHeight(el.clientHeight))
     ro.observe(el)
     setHeight(el.clientHeight)
+    // Collapsing unmounts the scrollport. Its replacement starts at zero;
+    // reattach observation and discard the old virtualized scroll offset.
+    setScrollTop(el.scrollTop)
     return () => ro.disconnect()
-  }, [])
+  }, [layout.collapsed])
   const onScroll = () => {
     const el = scroller.current
     if (!el) return
@@ -104,7 +110,7 @@ export function EventsBand() {
     if (el && following && appConnected && stickToBottom.current && playhead === null) {
       el.scrollTop = el.scrollHeight
     }
-  }, [rows.length, following, appConnected, playhead])
+  }, [rows.length, following, appConnected, playhead, layout.collapsed])
   // The timeline is the time control: the row at the playhead stays in view.
   useEffect(() => {
     const el = scroller.current
@@ -119,7 +125,7 @@ export function EventsBand() {
     if (top < el.scrollTop || top + ROW_H > el.scrollTop + el.clientHeight) {
       el.scrollTop = Math.max(0, top - el.clientHeight / 2)
     }
-  }, [playhead, rows])
+  }, [playhead, rows, layout.collapsed])
   // Keep the selected row visible when selection changes elsewhere.
   useEffect(() => {
     const el = scroller.current
@@ -130,7 +136,7 @@ export function EventsBand() {
     if (top < el.scrollTop || top + ROW_H > el.scrollTop + el.clientHeight) {
       el.scrollTop = Math.max(0, top - el.clientHeight / 2)
     }
-  }, [selectedSeq, rows])
+  }, [selectedSeq, rows, layout.collapsed])
 
   // The remembered scrollTop may exceed what the (now shorter) list allows:
   // the browser clamps the element silently, so clamp here too.
@@ -143,6 +149,7 @@ export function EventsBand() {
     <Band
       icon={<AlignLeft />}
       title="Events"
+      meta={`${rows.length.toLocaleString('en-US')} shown`}
       actions={
         <>
           {filters.subject && (
@@ -155,6 +162,7 @@ export function EventsBand() {
               <button
                 key={t.id}
                 className={filters.eventsTab === t.id ? 'on' : ''}
+                aria-pressed={filters.eventsTab === t.id}
                 onClick={() => setFilters({ eventsTab: t.id })}
               >
                 {t.label}
@@ -168,13 +176,12 @@ export function EventsBand() {
       onToggle={() => toggleBand('events')}
       onMaximize={() => maximizeBand(layout.maximized ? null : 'events')}
     >
-      <div className="events">
+      <div className="events" style={{ '--event-row-h': `${ROW_H}px` } as CSSProperties}>
         <div className="events__head">
           <span>Time</span>
           <span>Subject</span>
           <span>Event</span>
           <span title="Dispatch number: every run, read, or watch gets one; the events of one dispatch share it">Dispatch</span>
-          <span>Source</span>
           <span className="right">Duration</span>
         </div>
         <div
@@ -206,14 +213,24 @@ export function EventsBand() {
                 const isSelected = event.seq === selectedSeq
                 const inFlow = selectedFlow !== null && d.flowId === selectedFlow
                 const future = playhead !== null && event.t > playhead
-                // The source reads as a group: named where it changes, silent while it repeats.
-                const owner = idx > 0 && rows[idx - 1]!.d.owner === d.owner ? '' : d.owner
+                const help = event.kind === 'policyOutcome'
+                  ? outcomeHelp(event.decision, d.flow, event.winnerDispatchId)
+                  : event.kind === 'dispatchRequested'
+                    ? policyHelp(event.policy, d.flow)
+                    : event.kind === 'dispatchSent' && d.flow?.policy ? policyHelp(d.flow.policy, d.flow) : null
+                const shownDetail = event.kind === 'policyOutcome'
+                  ? `${help!.summary}${event.winnerDispatchId === undefined ? '' : ` · winner #${event.winnerDispatchId}`}`
+                  : detail
                 return (
                   <div
                     key={event.seq}
                     className={`events__row${isSelected ? ' selected' : ''}${d.isError ? ' error' : ''}${inFlow && !isSelected ? ' inflow' : ''}${future ? ' future' : ''}`}
                     style={{ top: idx * ROW_H }}
                     onClick={() => {
+                      if (isSelected) {
+                        select(null)
+                        return
+                      }
                       select({ type: 'event', seq: event.seq })
                       setPlayhead(event.t)
                     }}
@@ -221,20 +238,27 @@ export function EventsBand() {
                     onMouseEnter={() => setHoveredFlow(d.flowId)}
                     onMouseLeave={() => setHoveredFlow(null)}
                   >
-                    <span className="mono muted">{formatClockShort(event.t)}</span>
-                    <span className="mono events__subject" title={d.subject}>
+                    <span className="mono muted events__time">{formatClockShort(event.t)}</span>
+                    <span className="events__subject" title={[d.subject, d.owner].filter(Boolean).join(' · ')}>
                       <span className={`swatch ${d.flow ? flowKindClass(d.flow) : d.kindClass}`} />
-                      {d.subject}
+                      <span className="events__text">
+                        <span className="mono events__name">{d.subject}</span>
+                        {d.owner && d.owner !== d.subject && <span className="events__owner">{d.owner}</span>}
+                      </span>
                     </span>
-                    <span className="mono events__kind" title={`${event.kind}${detail ? ` · ${detail}` : ''}`}>
-                      <span className={d.isError ? 'k-error' : d.kindClass}>{event.kind}</span>
-                      {detail && <span className="dim events__detail"> · {detail}</span>}
+                    <span className="events__text" title={help ? undefined : `${event.kind}${detail ? ` · ${detail}` : ''}`}>
+                      <span className={`events__kind ${d.isError ? 'k-error' : d.kindClass}`}>
+                        <EventSymbol kind={event.kind} error={d.isError} />
+                        {help ? (
+                          <HelpTip info={help}>{event.kind === 'policyOutcome' ? `Policy · ${event.decision}` : eventLabel(event.kind)}</HelpTip>
+                        ) : eventLabel(event.kind)}
+                      </span>
+                      {shownDetail && <span className="mono events__detail" title={detail}>{shownDetail}</span>}
                     </span>
-                    <span className="mono dim">{d.flowId !== null ? `#${d.flowId}` : ''}</span>
-                    <span className="mono dim events__owner" title={d.owner}>
-                      {owner}
+                    <span className="events__dispatch">
+                      {d.flowId !== null && <span className="mono">#{d.flowId}</span>}
                     </span>
-                    <span className={`mono right ${d.isError ? 'k-error' : 'k-success'}`}>
+                    <span className={`mono right ${d.isError ? 'k-error' : 'dim'}`}>
                       {d.durationUs !== null ? formatDuration(d.durationUs) : ''}
                     </span>
                   </div>

@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Copy, Crosshair, Filter, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CircleHelp, Copy, Crosshair, Filter, X } from 'lucide-react'
 import { useMemo, useRef } from 'react'
 
 import { chainLabel, describeEvent, payloadOf } from '../../model/describe'
@@ -10,6 +10,9 @@ import { formatClock, formatDuration } from '../../trace/time'
 import { expandReprs } from '../../trace/repr'
 import type { TraceEvent, Value } from '../../trace/types.gen'
 import { toJsonText } from '../../trace/value'
+import { EventSymbol, eventLabel } from '../events/EventSymbol'
+import { HelpTip } from '../help/HelpTip'
+import { outcomeHelp, policyHelp, supersededHelp } from '../help/policyHelp'
 import { OverlayScrollbar } from '../scroll/OverlayScrollbar'
 import { ValueTree } from './ValueTree'
 import './inspector.css'
@@ -44,6 +47,8 @@ export function Inspector({ selection }: { selection: Selection }) {
   return (
     <div className="inspector">
       <header className="inspector__header">
+        <span className="band__title">Inspector</span>
+        <span className="band__spacer" />
         <span className="inspector__nav">
           <button className="btn ghost small" disabled={!canBack} onClick={historyBack} title="Back to the previous selection" aria-label="Back">
             <ArrowLeft />
@@ -52,7 +57,6 @@ export function Inspector({ selection }: { selection: Selection }) {
             <ArrowRight />
           </button>
         </span>
-        <span className="band__spacer" />
         <button className="btn ghost small" onClick={() => select(null)} title="Close (esc)" aria-label="Close">
           <X />
         </button>
@@ -82,23 +86,22 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
   const showToast = useStore((s) => s.showToast)
   const d = describeEvent(model, event)
   const flow = d.flow
+  const policy = event.kind === 'dispatchRequested' ? event.policy : flow?.policy
   const payload = payloadOf(event)
   const prev = event.kind === 'stateChanged' ? previousState(model, event) : undefined
   const prevValue = prev ? expandReprs(prev.value) : undefined
   const nextValue = event.kind === 'stateChanged' ? expandReprs(event.next) : undefined
   const diff = prev ? diffValues(prevValue, nextValue) : undefined
   const changed = diff ? changedFields(diff) : []
-  const headline = `${event.kind}${d.flowId !== null ? ` #${d.flowId}` : ''}`
   const metaChips: string[] = []
   if (event.kind === 'resultReceived') {
-    metaChips.push(`invalidation ${event.invalidation}`)
+    if (event.invalidation !== 'superseded') metaChips.push(`invalidation ${event.invalidation}`)
     if (event.wasOptimistic) metaChips.push('optimistic')
     if (flow?.durationUs !== undefined) metaChips.push(formatDuration(flow.durationUs))
   } else if (event.kind === 'dispatchRequested') {
-    metaChips.push(event.messageKind, `policy ${event.policy.type}${event.policy.debounceMs ? ` ${event.policy.debounceMs} ms` : ''}`)
+    metaChips.push(event.messageKind)
     if (event.optimistic) metaChips.push('optimistic')
   } else if (event.kind === 'policyOutcome') {
-    metaChips.push(event.decision)
     if (event.winnerDispatchId !== undefined) metaChips.push(`winner #${event.winnerDispatchId}`)
   } else if (event.kind === 'watchEnded') {
     metaChips.push(`reason ${event.reason}`)
@@ -119,31 +122,50 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
 
   return (
     <>
-      <div className="inspector__section">
+      <div className={`inspector__section inspector__hero${d.isError ? ' has-error' : ''}`}>
         <div className={`sectionTitle ${d.isError ? 'k-error' : ''}`}>
-          <span className={`dotc ${d.isError ? 'k-error' : d.kindClass}`} /> Event{d.isError ? ' · error' : ''}
+          <EventSymbol kind={event.kind} error={d.isError} />
+          <span title={event.kind}>{eventLabel(event.kind)}</span>
+          {d.flowId !== null && <span className="mono inspector__dispatch">#{d.flowId}</span>}
+          {d.isError && <span className="inspector__status">Error</span>}
         </div>
-        <h2 className="mono inspector__title">{headline}</h2>
+        <h2 className="mono inspector__title">{d.subject || eventLabel(event.kind)}</h2>
         <div className="mono muted inspector__meta">
-          <span>{formatClock(event.t)}</span>
+          <span title="Time in the session">{formatClock(event.t)}</span>
+          {policy && (
+            <HelpTip info={policyHelp(policy, flow)} className="k-policy">
+              {policy.type}{policy.debounceMs ? ` ${policy.debounceMs} ms` : ''}
+            </HelpTip>
+          )}
+          {event.kind === 'policyOutcome' && (
+            <HelpTip info={outcomeHelp(event.decision, flow, event.winnerDispatchId)} className="k-policy">{event.decision}</HelpTip>
+          )}
+          {event.kind === 'resultReceived' && event.invalidation === 'superseded' && (
+            <HelpTip info={supersededHelp(flow)} className="k-policy">superseded</HelpTip>
+          )}
           {metaChips.map((c) => (
-            <span key={c} className={c.startsWith('invalidation none') ? 'k-success' : c === 'fatal' ? 'k-error' : ''}>
+            <span key={c} className={c === 'fatal' ? 'k-error' : ''}>
               {c}
             </span>
           ))}
         </div>
-        {d.owner && (
-          <div className="mono muted">
-            <span className="k-vm">{d.owner}</span>
-            {flow?.handler && event.kind !== 'stateChanged' ? (
+        {d.isError && d.detail && <p className="inspector__error">{d.detail}</p>}
+        {(d.owner || flow?.handler) && (
+          <dl className="inspector__origin">
+            {d.owner && (
               <>
-                {' '}
-                · <span className="k-handler">{flow.handler}</span>
+                <dt>Source</dt>
+                <dd className="mono">{d.owner}</dd>
               </>
-            ) : null}
-          </div>
+            )}
+            {flow?.handler && event.kind !== 'stateChanged' && (
+              <>
+                <dt>Handler</dt>
+                <dd className="mono">{flow.handler}</dd>
+              </>
+            )}
+          </dl>
         )}
-        {event.kind === 'uncaughtError' && event.context && <div className="mono muted">{event.context}</div>}
       </div>
 
       {flow && (
@@ -160,11 +182,15 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
           </div>
           <div className="diffCols">
             <div>
-              <div className="diffCols__title k-error">before · {formatClock(prev.t)}</div>
+              <div className="diffCols__title">
+                <span>Before</span><span className="mono muted">{formatClock(prev.t)}</span>
+              </div>
               <ValueTree value={prevValue} label={event.stateType} diff={diff} side="before" />
             </div>
             <div>
-              <div className="diffCols__title k-success">after</div>
+              <div className="diffCols__title">
+                <span>After</span><span className="mono muted">{formatClock(event.t)}</span>
+              </div>
               <ValueTree value={nextValue} label={event.stateType} diff={diff} side="after" />
             </div>
           </div>
@@ -173,7 +199,7 @@ function EventInspector({ model, event, graph }: { model: SessionModel; event: T
         payload && (
           <div className="inspector__section">
             <div className="sectionTitle">
-              Payload <span className="mono k-success">{payload.label}</span>
+              Payload <span className={`mono ${d.isError ? 'k-error' : 'dim'}`}>{payload.label}</span>
             </div>
             <ValueTree value={payload.value as Value} expandDepth={3} />
           </div>
@@ -228,28 +254,39 @@ function Chain({ model, flow, current }: { model: SessionModel; flow: Flow; curr
         const { subject, detail } = chainLabel(model, e)
         const isCurrent = e.seq === current.seq
         const d = describeEvent(model, e)
+        const help = e.kind === 'policyOutcome'
+          ? outcomeHelp(e.decision, flow, e.winnerDispatchId)
+          : e.kind === 'dispatchRequested' ? policyHelp(e.policy, flow) : null
         const colorClass = e.kind === 'policyOutcome' ? 'k-policy' : d.isError ? 'k-error' : e.kind === 'resultReceived' ? 'k-success' : e.kind === 'watchEmission' ? 'k-watch' : d.kindClass
+        const activate = () => {
+          select({ type: 'event', seq: e.seq })
+          setPlayhead(e.t)
+        }
+        const content = (
+          <>
+            <span className={`chain__symbol ${colorClass}`}>
+              <EventSymbol kind={e.kind} error={d.isError} />
+            </span>
+            <span className="chain__text">
+              <span className={`mono chain__subject${d.isError ? ' k-error' : ''}`}>
+                {subject}{help && <CircleHelp size={12} className="chain__helpIcon" aria-hidden="true" />}
+              </span>
+              <span className="chain__detail" title={help ? undefined : e.kind}>
+                {eventLabel(e.kind)}{e.kind === 'policyOutcome' ? ` · ${help!.summary}` : detail ? ` · ${detail}` : ''}
+              </span>
+              <span className="mono chain__time">
+                {formatClock(e.t).slice(3)}{i > 0 ? ` · +${formatDuration(e.t - events[i - 1]!.t)}` : ''}
+              </span>
+            </span>
+          </>
+        )
         return (
           <li key={e.seq} className={`chain__item${isCurrent ? ' current' : ''}`}>
-            <button
-              className="chain__row"
-              onClick={() => {
-                select({ type: 'event', seq: e.seq })
-                setPlayhead(e.t)
-              }}
-            >
-              <span className={`chain__dot ${colorClass}`} />
-              <span className="chain__text">
-                <span className={`mono chain__subject ${colorClass}`}>{subject}</span>
-                <span className="mono muted chain__detail">
-                  <span className={colorClass}>{e.kind}</span>
-                  {' · '}
-                  {formatClock(e.t).slice(3)}
-                  {i > 0 ? ` · +${formatDuration(e.t - events[i - 1]!.t)}` : ''}
-                  {detail ? ` · ${detail}` : ''}
-                </span>
-              </span>
-            </button>
+            {help ? (
+              <HelpTip info={help} className="chain__row" marker={false} onActivate={activate}>{content}</HelpTip>
+            ) : (
+              <button className="chain__row" onClick={activate}>{content}</button>
+            )}
           </li>
         )
       })}

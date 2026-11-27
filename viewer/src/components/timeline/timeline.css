@@ -42,6 +42,8 @@
 }
 .timeline__label-name {
   font-size: var(--fs-mono);
+  font-weight: 500;
+  color: var(--fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -50,18 +52,14 @@
 .timeline__none {
   padding: 14px;
 }
-.timeline__tooltip {
-  position: fixed;
-  z-index: 30;
-  pointer-events: none;
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  padding: 7px 10px;
+.timeline__tooltipContext {
   font-size: 11px;
   line-height: 1.5;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  max-width: 360px;
+}
+.timeline__tooltipContext.with-help {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-strong);
 }
 /* The foot of the band: the whole session on top, the transport under it —
    timecode left, buttons centered, speed right, as in a video editor. */
@@ -99,6 +97,13 @@
   justify-self: start;
   color: var(--fg);
   white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+.timeline__clock .dim {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--fg-3);
 }
 .timeline__buttons {
   justify-self: center;
@@ -119,7 +124,10 @@
   color: var(--fg);
 }
 .timeline__buttons button.play {
-  color: var(--fg);
+  color: #c7caff;
+  background: var(--accent-soft);
+  border: 1px solid rgba(124, 130, 242, 0.3);
+  margin-inline: 4px;
 }
 .timeline__buttons svg {
   width: 13px;

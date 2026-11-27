@@ -5,11 +5,23 @@
   overflow: hidden;
 }
 .workspace__bands {
+  container-type: inline-size;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* Preserve the compact band height when the inspector takes more room. */
+@container (max-width: 760px) {
+  .band__header {
+    gap: 5px;
+  }
+  .band__header .segmented button {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
 }
 .workspace__banner {
   margin: 0;

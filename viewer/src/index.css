@@ -14,9 +14,9 @@
   --border-strong: #2a2f44;
   /* Text */
   --fg: #e4e7ef;
-  --fg-2: #9ba2b8;
-  --fg-3: #6b7389;
-  --fg-4: #4a5066;
+  --fg-2: #aab2c5;
+  --fg-3: #8791a8;
+  --fg-4: #626d85;
   /* Accent */
   --accent: #7c82f2;
   --accent-soft: rgba(124, 130, 242, 0.16);
@@ -35,11 +35,11 @@
   /* Fonts */
   --font-ui: 'Geist Variable', Geist, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --fs: 12.5px;
+  --fs: 13px;
   --fs-mono: 12px;
   --fs-small: 11px;
   --radius: 6px;
-  --topbar-h: 44px;
+  --topbar-h: 48px;
   --inspector-w: 400px;
 }
 
@@ -64,10 +64,11 @@ body {
   overflow: hidden;
 }
 
-code,
-.mono {
+/* A font utility must not flatten the size of a component's title or caption. */
+:where(code, .mono) {
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 button {
@@ -82,6 +83,11 @@ button {
 input {
   font: inherit;
   color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 a {
@@ -104,7 +110,7 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: 28px;
   padding: 0 10px;
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
@@ -232,10 +238,9 @@ a {
   color: var(--fg-2);
 }
 .sectionTitle {
-  font-size: 10.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--fg-3);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  color: var(--fg-2);
   font-weight: 600;
 }
 

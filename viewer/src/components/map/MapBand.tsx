@@ -446,7 +446,7 @@ function MapBandInner() {
         id: `layer:${layer}`,
         type: 'layerTitle',
         position: { x: column * (NODE_W + 120), y: -44 },
-        data: { title: VIEW_LAYER_TITLES[layer]!.toUpperCase() },
+        data: { title: VIEW_LAYER_TITLES[layer]! },
         selectable: false,
         draggable: false,
       })
@@ -570,6 +570,7 @@ function MapBandInner() {
                 <button
                   key={c.label}
                   className={on ? 'on' : ''}
+                  aria-pressed={on}
                   onClick={() => {
                     const next = new Set(filters.nodeKinds)
                     for (const k of c.kinds) on ? next.delete(k) : next.add(k)
@@ -584,7 +585,7 @@ function MapBandInner() {
           {live && (
             <div className="segmented">
               {SHOW_MODES.map((m) => (
-                <button key={m.id} className={filters.mapShow === m.id ? 'on' : ''} title={m.title} onClick={() => setFilters({ mapShow: m.id })}>
+                <button key={m.id} className={filters.mapShow === m.id ? 'on' : ''} aria-pressed={filters.mapShow === m.id} title={m.title} onClick={() => setFilters({ mapShow: m.id })}>
                   {m.label}
                 </button>
               ))}
@@ -647,8 +648,9 @@ function MapBandInner() {
         {!live && !full.hasStaticMap && full.nodes.size > 0 && !noticeDismissed && (
           <div className="mapNotice">
             <div className="mapNotice__text">
-              <b>Observed only</b> — no static map is served, so ViewModels and wiring appear as the app runs. Start the viewer
-              from the app directory (it serves <code>chassis_map.json</code>), pass <code>--map</code>, or load the file here.
+              <b>Observed only</b> — this session has no static map, so ViewModels and wiring appear as the app runs.
+              Include the generated <code>chassisMap</code> in <code>TelemetryRecorder(staticMap: chassisMap)</code>,
+              or load <code>chassis_map.json</code> here.
             </div>
             <button className="btn ghost small" onClick={() => mapFileInput.current?.click()}>
               Load chassis_map.json…

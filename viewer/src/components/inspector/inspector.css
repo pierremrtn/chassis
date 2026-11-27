@@ -33,14 +33,65 @@
   overflow: auto;
 }
 .inspector__section {
-  padding: 14px 16px;
+  padding: 16px 18px;
   border-bottom: 1px solid var(--border);
 }
 .inspector__section .sectionTitle {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.inspector__section .sectionTitle > .mono {
+  font-size: 11px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.inspector__hero {
+  background: var(--bg-band);
+}
+.inspector__hero.has-error {
+  border-top: 2px solid var(--c-error);
+}
+.inspector__hero .sectionTitle {
+  margin-bottom: 6px;
+}
+.inspector__dispatch {
+  color: var(--fg-3);
+}
+.inspector__status {
+  margin-left: auto;
+  border: 1px solid rgba(238, 85, 102, 0.25);
+  background: rgba(238, 85, 102, 0.08);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10px;
+}
+.inspector__error {
+  color: #ffb4bb;
+  background: rgba(238, 85, 102, 0.07);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 12px 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.inspector__origin {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 12px 0 0;
+  font-size: 11px;
+}
+.inspector__origin dt {
+  color: var(--fg-3);
+}
+.inspector__origin dd {
+  margin: 0;
+  color: var(--fg-2);
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 /* Plain-case notes inside an uppercase section title. */
 .inspector__when,
@@ -62,17 +113,29 @@
   border-color: var(--accent);
 }
 .inspector__title {
-  margin: 2px 0 4px;
+  margin: 2px 0 10px;
   font-size: 16px;
   font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: -0.03em;
   color: var(--fg);
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .inspector__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 5px;
   margin-bottom: 2px;
+  font-size: 11px;
+}
+.inspector__meta > span,
+.inspector__meta > .helpTip {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(135, 145, 168, 0.08);
+}
+.inspector__section > .mono.muted {
+  overflow-wrap: anywhere;
 }
 .inspector__actions {
   display: flex;
@@ -153,13 +216,13 @@
 .chain {
   list-style: none;
   margin: 0;
-  padding: 0 0 0 4px;
+  padding: 0;
   position: relative;
 }
 .chain::before {
   content: '';
   position: absolute;
-  left: 9px;
+  left: 10px;
   top: 10px;
   bottom: 26px;
   width: 1px;
@@ -171,10 +234,10 @@
 .chain__row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   text-align: left;
-  padding: 5px 6px 5px 0;
+  padding: 7px 6px 7px 0;
   border-radius: 6px;
 }
 .chain__row:hover {
@@ -183,14 +246,15 @@
 .chain__item.current .chain__row {
   background: var(--bg-selected);
 }
-.chain__dot {
-  width: 11px;
-  height: 11px;
+.chain__symbol {
+  width: 21px;
+  height: 21px;
   border-radius: 50%;
-  border: 2px solid currentColor;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
   background: var(--bg-panel);
   flex: none;
-  margin-top: 3px;
   position: relative;
   z-index: 1;
 }
@@ -198,15 +262,29 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  gap: 3px;
 }
 .chain__subject {
   font-weight: 500;
   overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.chain__helpIcon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-left: 6px;
+  color: var(--fg-3);
 }
 /* The detail is what the chain is opened for: it wraps rather than clips. */
 .chain__detail {
   font-size: 11px;
+  color: var(--fg-2);
+  line-height: 1.5;
   overflow-wrap: anywhere;
+}
+.chain__time {
+  font-size: 10px;
+  color: var(--fg-3);
 }
 .chain__total {
   padding: 8px 0 0 22px;
@@ -218,9 +296,26 @@
   grid-template-columns: 1fr;
   gap: 10px;
 }
+.diffCols > div {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.diffCols .vtree {
+  padding: 8px;
+}
 .diffCols__title {
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 7px 10px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+}
+.diffCols__title .mono {
+  font-size: 10px;
 }

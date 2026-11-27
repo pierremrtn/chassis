@@ -15,7 +15,11 @@
     "validate:fixture": "node scripts/validate-trace.mjs ../chassis_trace/test/fixtures/sample.chassis-trace.json",
     "sync:sample": "node scripts/sync-sample.mjs",
     "predev": "node scripts/sync-sample.mjs",
-    "prebuild": "node scripts/sync-sample.mjs"
+    "prebuild": "node scripts/sync-sample.mjs",
+    "dev:demo": "vite --mode demo",
+    "predev:demo": "node scripts/sync-sample.mjs",
+    "build:demo": "tsc -b && vite build --mode demo",
+    "preview:demo": "vite preview --mode demo"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

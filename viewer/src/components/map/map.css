@@ -4,6 +4,7 @@
 }
 .map .react-flow {
   background: var(--bg-panel);
+  --xy-background-color: var(--bg-panel);
 }
 .map .react-flow__attribution {
   display: none;
@@ -66,6 +67,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-weight: 500;
 }
 .mapNode.k-viewModel {
   border-color: rgba(79, 211, 226, 0.45);
@@ -130,7 +132,7 @@
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
 }
 .mapNode.dimmed {
-  opacity: 0.3;
+  opacity: 0.5;
 }
 .mapNode.static-only .mapNode__name {
   color: var(--fg-2);
@@ -211,10 +213,9 @@
 }
 
 .mapLayerTitle {
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--fg-3);
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  color: var(--fg-2);
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
@@ -281,8 +282,11 @@
   left: 10px;
   bottom: 10px;
   z-index: 5;
-  padding: 3px 0;
-  font-size: 10.5px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-panel);
+  font-size: 11px;
   color: var(--fg-3);
   display: flex;
   flex-direction: row;

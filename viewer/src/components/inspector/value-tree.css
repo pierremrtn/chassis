@@ -11,7 +11,7 @@
   gap: 6px;
   width: 100%;
   text-align: left;
-  padding: 1px 4px 1px 0;
+  padding: 3px 4px 3px 0;
   border-radius: 3px;
   white-space: nowrap;
   overflow: hidden;
@@ -49,6 +49,8 @@ button.vtree__row:hover {
 }
 .vtree__children {
   margin-left: 14px;
+  padding-left: 3px;
+  border-left: 1px solid var(--border);
 }
 .v-str {
   color: var(--c-command);
