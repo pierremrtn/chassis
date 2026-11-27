@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- Keep sequential runs progressing after a lifecycle callback throws.
+- Return cleanup futures from sequential and droppable runs so callback
+  errors reach the caller without a duplicate unhandled error.
+- `ViewModel.watch` on a disposed ViewModel dispatches nothing and returns
+  an already-cancelled handle, instead of opening a subscription nothing
+  would ever cancel.
+- Optimistic rollback no longer resurrects an old result. The confirmed
+  record of a key is kept only while runs are pending on it; an optimistic
+  run failing on an idle key rolls back to the data carried by its own
+  `current`, where it used to roll back to whatever a run had last
+  completed with on that key.
+- A debounced `restartable` run superseded by a run without debounce on the
+  same key is cancelled instead of dispatching late; its callers resolve
+  with the superseding run.
+- **Breaking:** `package:chassis_flutter` no longer re-exports all of
+  `provider`, only the part its API uses: the `context.read` / `select` /
+  `watch` extensions, `Consumer`, `Selector`, `Provider`, and
+  `ProviderNotFoundException` — plus `SingleChildWidget`, which its own
+  signatures mention and was not exported before. Import
+  `package:provider/provider.dart` directly for anything else.
+
 ## 1.0.0
 
 First stable release.

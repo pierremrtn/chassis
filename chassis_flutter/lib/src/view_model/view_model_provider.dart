@@ -17,7 +17,7 @@ import 'package:provider/single_child_widget.dart';
 ///
 /// ```dart
 /// ViewModelProvider(
-///   create: (BuildContext context) => UserViewModel(mediator),
+///   create: (BuildContext context) => UserViewModel(),
 ///   child: UserScreen(),
 /// );
 /// ```
@@ -29,7 +29,7 @@ import 'package:provider/single_child_widget.dart';
 /// ```dart
 /// ViewModelProvider(
 ///   lazy: false,
-///   create: (BuildContext context) => UserViewModel(mediator),
+///   create: (BuildContext context) => UserViewModel(),
 ///   child: UserScreen(),
 /// );
 /// ```
@@ -98,7 +98,7 @@ class ViewModelProvider<T extends ViewModel<Object?, Object?>>
   ///
   /// ```dart
   /// ViewModelProvider.withEventListener<UserViewModel, UserEvent>(
-  ///   create: (context) => UserViewModel(mediator),
+  ///   create: (context) => UserViewModel(),
   ///   onEvent: (context, vm, event) {
   ///     switch (event) {
   ///       case UserCreatedEvent(:final user):
@@ -206,8 +206,8 @@ class ViewModelProvider<T extends ViewModel<Object?, Object?>>
 /// ```dart
 /// MultiViewModelProvider(
 ///   providers: [
-///     ViewModelProvider(create: (context) => UserViewModel(mediator)),
-///     ViewModelProvider(create: (context) => CartViewModel(mediator)),
+///     ViewModelProvider(create: (context) => UserViewModel()),
+///     ViewModelProvider(create: (context) => CartViewModel()),
 ///   ],
 ///   child: const HomeScreen(),
 /// );

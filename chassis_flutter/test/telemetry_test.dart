@@ -486,7 +486,7 @@ void main() {
       expect(telemetry.log.last, 'result#1 error none optimistic');
       final result = telemetry.results.single;
       result as AsyncError<Object?>;
-      expect(result.previous, const AsyncData<Object?>(1));
+      expect(result.previous, const AsyncData<int>(1));
     });
   });
 

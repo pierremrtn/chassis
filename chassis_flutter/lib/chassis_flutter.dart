@@ -72,7 +72,22 @@
 library;
 
 export 'package:chassis/chassis.dart';
-export 'package:provider/provider.dart';
+// The slice of provider that is part of this package's API: the context
+// extensions and widgets that read a provided ViewModel, `Provider` for the
+// plain values a subtree needs, and the types this package's own signatures
+// mention. The rest of provider (ChangeNotifierProvider, StreamProvider,
+// ProxyProvider, ...) is another way of holding state: an app that wants it
+// imports package:provider itself.
+export 'package:provider/provider.dart'
+    show
+        Consumer,
+        Provider,
+        ProviderNotFoundException,
+        ReadContext,
+        SelectContext,
+        Selector,
+        WatchContext;
+export 'package:provider/single_child_widget.dart' show SingleChildWidget;
 
 export 'src/safe_notifier.dart';
 export 'src/telemetry/chassis_telemetry.dart';

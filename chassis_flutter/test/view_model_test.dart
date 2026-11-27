@@ -602,6 +602,66 @@ void main() {
       );
     });
 
+    test('a run completed earlier on the key does not pin the rollback '
+        'target', () async {
+      final vm = vmWith();
+
+      // Confirms 1 on the key, then the key goes idle.
+      await vm.doRun(IntCommand(() => Future.value(1)), onState: (_) {});
+
+      // The field has since moved to 5 through another source (a watch, a
+      // run on another key): `current` is the confirmed truth now.
+      final result = await vm.doRun(
+        IntCommand(() => Future<int>.error(StateError('boom'))),
+        current: const Async.data(5),
+        optimistic: const AsyncData(6),
+        onState: (_) {},
+      );
+
+      expect(
+        result,
+        isA<AsyncError<int>>().having(
+          (e) => e.previous,
+          'previous',
+          const AsyncData(5),
+        ),
+        reason: 'an idle key keeps no record: current is the rollback target',
+      );
+    });
+
+    test('a queued optimistic run rolls back to confirmed data, not to the '
+        'optimistic value of the run it queued behind', () async {
+      final vm = vmWith();
+      final gate = Completer<int>();
+
+      // First in the queue: confirmed 1, optimistically 2.
+      final first = vm.doRun(
+        IntCommand(() => gate.future),
+        policy: const RunPolicy.sequential(),
+        current: const Async.data(1),
+        optimistic: const AsyncData(2),
+        onState: (_) {},
+      );
+      // Queued while the first is in flight: its `current` is the first
+      // run's optimistic 2, which was never confirmed.
+      final second = vm.doRun(
+        IntCommand(() => Future<int>.error(StateError('second'))),
+        policy: const RunPolicy.sequential(),
+        current: const Async.data(2),
+        optimistic: const AsyncData(3),
+        onState: (_) {},
+      );
+
+      gate.completeError(StateError('first'));
+
+      expect((await first as AsyncError<int>).previous, const AsyncData(1));
+      expect(
+        (await second as AsyncError<int>).previous,
+        const AsyncData(1),
+        reason: 'the record outlives the first run while the second waits',
+      );
+    });
+
     test('AsyncData(null) is a real optimistic value for nullable T', () async {
       final vm = vmWith();
       final states = <Async<int?>>[];
@@ -748,6 +808,39 @@ void main() {
       },
     );
 
+    test('restartable: a run without debounce cancels the debounced run '
+        'waiting on the key', () async {
+      final vm = vmWith();
+      var debouncedDispatched = false;
+
+      final debounced = vm.doRun(
+        IntCommand(() {
+          debouncedDispatched = true;
+          return Future.value(1);
+        }),
+        key: #search,
+        policy: const RunPolicy.restartable(
+          debounce: Duration(milliseconds: 20),
+        ),
+        onState: (_) {},
+      );
+      final immediate = vm.doRun(
+        IntCommand(() => Future.value(2)),
+        key: #search,
+        policy: const RunPolicy.restartable(),
+        onState: (_) {},
+      );
+
+      expect(await immediate, const Async.data(2));
+      expect(
+        await debounced,
+        const Async.data(2),
+        reason: 'the superseded caller resolves with the latest run',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(debouncedDispatched, isFalse, reason: 'its window never fires');
+    });
+
     test('restartable debounce: dispose before the window fires', () async {
       final vm = vmWith();
       var dispatched = false;
@@ -844,6 +937,87 @@ void main() {
       await Future.wait([first, second]);
       expect(log, ['start:1', 'end:1', 'start:2']);
     });
+
+    for (final failsOperation in [false, true]) {
+      test(
+        'sequential: a throwing ${failsOperation ? 'onError' : 'onSuccess'} does not skip queued runs',
+        () async {
+          final vm = vmWith();
+          final gate = Completer<int>();
+          final callbackError = StateError('callback bug');
+          final log = <int>[];
+          final first = vm.doRun(
+            IntCommand(() => gate.future),
+            policy: const RunPolicy.sequential(),
+            onSuccess: (_) => throw callbackError,
+            onError: (_, _) => throw callbackError,
+          );
+          final firstError = expectLater(first, throwsA(same(callbackError)));
+          final queued = [
+            for (final value in [2, 3])
+              vm.doRun(
+                IntCommand(() async {
+                  log.add(value);
+                  return value;
+                }),
+                policy: const RunPolicy.sequential(),
+                onSuccess: (_) {},
+              ),
+          ];
+          expect(log, isEmpty);
+          if (failsOperation) {
+            gate.completeError(StateError('operation failed'));
+          } else {
+            gate.complete(1);
+          }
+          await firstError;
+          expect(await Future.wait(queued), [
+            const AsyncData(2),
+            const AsyncData(3),
+          ]);
+          expect(log, [2, 3]);
+          // Also let ignored cleanup futures report any duplicate error.
+          await pumpEventQueue();
+        },
+      );
+    }
+
+    test(
+      'droppable: a callback error is returned once and releases the key',
+      () async {
+        final vm = vmWith();
+        final gate = Completer<int>();
+        final callbackError = StateError('callback bug');
+        final first = vm.doRun(
+          IntCommand(() => gate.future),
+          policy: const RunPolicy.droppable(),
+          onSuccess: (_) => throw callbackError,
+        );
+        final firstError = expectLater(first, throwsA(same(callbackError)));
+        var droppedDispatched = false;
+        final dropped = vm.doRun(
+          IntCommand(() async {
+            droppedDispatched = true;
+            return 2;
+          }),
+          policy: const RunPolicy.droppable(),
+          onSuccess: (_) {},
+        );
+        final droppedError = expectLater(dropped, throwsA(same(callbackError)));
+        gate.complete(1);
+        await Future.wait([firstError, droppedError]);
+        expect(droppedDispatched, isFalse);
+        expect(
+          await vm.doRun(
+            IntCommand(() async => 3),
+            policy: const RunPolicy.droppable(),
+            onSuccess: (_) {},
+          ),
+          const AsyncData(3),
+        );
+        await pumpEventQueue();
+      },
+    );
 
     test('keys are independent across policies', () async {
       final vm = vmWith();
@@ -1130,6 +1304,26 @@ void main() {
         );
       },
     );
+
+    test('watch on a disposed ViewModel opens no subscription', () async {
+      final vm = vmWith();
+      var listened = false;
+      final controller = StreamController<int>(onListen: () => listened = true);
+      final states = <Async<int>>[];
+      vm.dispose();
+
+      final handle = vm.doWatch(
+        IntWatchQuery(controller.stream),
+        onState: states.add,
+      );
+      await pumpEventQueue();
+
+      expect(handle.isCancelled, isTrue);
+      expect(listened, isFalse, reason: 'nothing would ever cancel it');
+      expect(states, isEmpty);
+      // Never listened to: close() would not complete, so it is not awaited.
+      unawaited(controller.close());
+    });
 
     test('onDone is not invoked after dispose', () async {
       final vm = vmWith();

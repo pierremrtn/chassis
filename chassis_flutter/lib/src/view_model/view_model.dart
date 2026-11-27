@@ -232,10 +232,21 @@ class ViewModel<T, E> extends SafeChangeNotifier {
   /// with the winning run's result once it dispatches.
   final Map<Object, List<_PendingRun>> _pendingRuns = {};
 
-  /// Last confirmed [AsyncData] per run key: the latest data completed by a
-  /// run on that key (seeded, at an optimistic dispatch, with the data
-  /// carried by its `current`). Rollback target when an optimistic run
-  /// fails — never the optimistic value itself.
+  /// Runs accepted on each key and not finished yet: executing, or queued
+  /// behind another by [RunPolicy.sequential].
+  final Map<Object, int> _pendingRunCounts = {};
+
+  /// Last confirmed [AsyncData] per run key, for as long as runs are pending
+  /// on it: seeded, at an optimistic dispatch, with the data carried by its
+  /// `current`, then replaced by the data any run on the key completes
+  /// with. Rollback target when an optimistic run fails — never the
+  /// optimistic value itself.
+  ///
+  /// It exists for overlapping runs only: the `current` of a run dispatched
+  /// while another is pending may already be that other's optimistic value.
+  /// Once the key is idle the record is dropped ([_releaseRun]), so the next
+  /// run starts from its own `current` instead of a result that may have
+  /// been superseded since by any other source.
   final Map<Object, AsyncData<Object?>> _lastConfirmed = {};
 
   /// Result type per active run key, tracked in debug mode only: two runs
@@ -423,6 +434,22 @@ class ViewModel<T, E> extends SafeChangeNotifier {
   DispatchContext? _contextFor(int? dispatchId) =>
       dispatchId == null ? null : DispatchContext(dispatchId: dispatchId);
 
+  /// Counts a run accepted on [key]. Paired with the [_releaseRun] that
+  /// [_executeRun] performs when it finishes.
+  void _retainRun(Object key) =>
+      _pendingRunCounts[key] = (_pendingRunCounts[key] ?? 0) + 1;
+
+  /// Ends a run on [key]; the last one out drops the key's confirmed record.
+  void _releaseRun(Object key) {
+    final remaining = (_pendingRunCounts[key] ?? 1) - 1;
+    if (remaining > 0) {
+      _pendingRunCounts[key] = remaining;
+    } else {
+      _pendingRunCounts.remove(key);
+      _lastConfirmed.remove(key);
+    }
+  }
+
   /// Updates the current state and notifies listeners.
   ///
   /// This method updates the internal state and triggers a rebuild of all
@@ -503,6 +530,7 @@ class ViewModel<T, E> extends SafeChangeNotifier {
     _inFlightRuns.clear();
     _inFlightDispatchIds.clear();
     _runQueues.clear();
+    _pendingRunCounts.clear();
     _lastConfirmed.clear();
     _debugRunResultTypes.clear();
     for (final handle in _keyedWatches.values.toList()) {
@@ -563,6 +591,10 @@ class ViewModel<T, E> extends SafeChangeNotifier {
   /// callbacks (and returns an already-cancelled handle) instead of crashing
   /// the call site.
   ///
+  /// On a disposed ViewModel nothing is dispatched: no callback could report
+  /// it and nothing would ever cancel the subscription. The returned handle
+  /// is already cancelled.
+  ///
   /// Example:
   /// ```dart
   /// watch(
@@ -587,6 +619,7 @@ class ViewModel<T, E> extends SafeChangeNotifier {
       'watch() called without any callback: provide onState, onData, '
       'onError, and/or onDone.',
     );
+    if (disposed) return WatchHandle._cancelled();
 
     final mediator = _requireMediator(query);
     final k = key ?? query.runtimeType;
@@ -676,11 +709,15 @@ class ViewModel<T, E> extends SafeChangeNotifier {
   ///   of* a loading state — the field takes the expected value immediately,
   ///   while `onSuccess`/`onError` still fire only for the real result. On
   ///   failure the reported [AsyncError.previous] is the last *confirmed*
-  ///   data — the latest [AsyncData] completed by a run on the same [key],
-  ///   or the data carried by [current] — never the optimistic value, so
-  ///   the UI rolls back. Typed [AsyncData] rather than a bare value so
-  ///   that, for a nullable `R`, `optimistic: AsyncData(null)` stays
-  ///   distinct from "not optimistic".
+  ///   data — never the optimistic value, so the UI rolls back. That is the
+  ///   data carried by [current]; when other runs are still pending on the
+  ///   same [key], whose optimistic value [current] may already hold, it is
+  ///   the data confirmed when the first of them dispatched, or what one of
+  ///   them has completed with since. Overlapping runs therefore share a
+  ///   key only when they write the same data: give each entity its own key
+  ///   (`key: (ToggleTodoCommand, id)`). Typed [AsyncData] rather than a
+  ///   bare value so that, for a nullable `R`, `optimistic: AsyncData(null)`
+  ///   stays distinct from "not optimistic".
   /// - [emitLoading]: whether to emit a loading state when the operation
   ///   dispatches (for a debounced run, that is when the debounce window
   ///   fires, not at the call). Irrelevant when [optimistic] is provided:
@@ -823,6 +860,7 @@ class ViewModel<T, E> extends SafeChangeNotifier {
     switch (policy) {
       case ConcurrentRunPolicy():
         _telemetryPolicyOutcome(dispatchId, PolicyDecision.immediate);
+        _retainRun(key);
         return execute();
 
       case RestartableRunPolicy(:final debounce):
@@ -830,7 +868,17 @@ class ViewModel<T, E> extends SafeChangeNotifier {
         _runEpochs[key] = epoch;
         if (debounce == Duration.zero) {
           _telemetryPolicyOutcome(dispatchId, PolicyDecision.immediate);
-          return execute(epoch: epoch);
+          // A debounced run still waiting on this key is superseded before
+          // it dispatched: it never will, and its callers resolve with this
+          // run — the latest.
+          _debounceTimers.remove(key)?.cancel();
+          final waiters = _pendingRuns.remove(key) ?? const <_PendingRun>[];
+          _retainRun(key);
+          final result = execute(epoch: epoch);
+          for (final waiter in waiters) {
+            waiter.onDispatch(result);
+          }
+          return result;
         }
         _telemetryPolicyOutcome(dispatchId, PolicyDecision.debounced);
         _debounceTimers.remove(key)?.cancel();
@@ -852,6 +900,7 @@ class ViewModel<T, E> extends SafeChangeNotifier {
         _debounceTimers[key] = Timer(debounce, () {
           _debounceTimers.remove(key);
           final waiters = _pendingRuns.remove(key) ?? const [];
+          _retainRun(key);
           final result = execute(epoch: epoch);
           for (final waiter in waiters) {
             waiter.onDispatch(result);
@@ -870,17 +919,20 @@ class ViewModel<T, E> extends SafeChangeNotifier {
           return existing.then((r) => r as Async<R>);
         }
         _telemetryPolicyOutcome(dispatchId, PolicyDecision.immediate);
-        final result = execute();
-        _inFlightRuns[key] = result;
-        if (dispatchId != null) {
-          _inFlightDispatchIds[key] = dispatchId;
-        }
-        result.whenComplete(() {
+        // Return the cleanup future itself: discarding it would leave a
+        // second, unhandled copy of any callback error.
+        _retainRun(key);
+        late final Future<Async<R>> result;
+        result = execute().whenComplete(() {
           if (identical(_inFlightRuns[key], result)) {
             _inFlightRuns.remove(key);
             _inFlightDispatchIds.remove(key);
           }
         });
+        _inFlightRuns[key] = result;
+        if (dispatchId != null) {
+          _inFlightDispatchIds[key] = dispatchId;
+        }
         return result;
 
       case SequentialRunPolicy():
@@ -889,15 +941,24 @@ class ViewModel<T, E> extends SafeChangeNotifier {
           dispatchId,
           tail == null ? PolicyDecision.immediate : PolicyDecision.queued,
         );
-        // _executeRun never throws (operation errors become AsyncError), so
-        // the chain cannot break.
-        final result = tail == null ? execute() : tail.then((_) => execute());
-        _runQueues[key] = result;
-        result.whenComplete(() {
+        // Counted from the moment it queues: its `current` was captured at
+        // the call, possibly from a predecessor's optimistic value.
+        _retainRun(key);
+        // Operation errors become AsyncError, but callbacks may throw.
+        // Advance in either case; each caller still receives its own error.
+        final execution = tail == null
+            ? execute()
+            : tail.then(
+                (_) => execute(),
+                onError: (Object error, StackTrace stack) => execute(),
+              );
+        late final Future<Async<R>> result;
+        result = execution.whenComplete(() {
           if (identical(_runQueues[key], result)) {
             _runQueues.remove(key);
           }
         });
+        _runQueues[key] = result;
         return result;
     }
   }
@@ -914,81 +975,89 @@ class ViewModel<T, E> extends SafeChangeNotifier {
     required void Function(R value)? onSuccess,
     required void Function(Object error, StackTrace stack)? onError,
   }) async {
-    // Superseded ([RunPolicy.restartable]) or disposed runs still execute,
-    // but stop reporting: their transitions no longer describe the current
-    // intent.
-    bool invalidated() =>
-        disposed || (epoch != null && _runEpochs[key] != epoch);
-
-    if (!invalidated()) {
-      if (optimistic != null) {
-        // Optimistic dispatch: the field takes the unconfirmed value now.
-        // Seed the confirmed record so a failure can roll back to it; a run
-        // completing on this key meanwhile overwrites it with fresher truth.
-        final confirmed = current?.maybeDataOrPrevious;
-        if (confirmed != null) {
-          _lastConfirmed.putIfAbsent(key, () => confirmed);
-        }
-        onState?.call(optimistic);
-      } else if (emitLoading) {
-        onState?.call(current?.toLoading() ?? Async<R>.loading());
-      }
-    }
-
-    Async<R> result;
     try {
-      // The dispatch happens inside the framework's try/catch: a handler
-      // (or wiring error) throwing synchronously is caught here, exactly
-      // like an asynchronous failure.
-      result = AsyncData(await operation());
-    } catch (error, stackTrace) {
-      result = optimistic != null
-          ? AsyncError(
-              error,
-              stackTrace: stackTrace,
-              // Roll back to confirmed truth, never to the optimistic value.
-              previous:
-                  _lastConfirmed[key] as AsyncData<R>? ??
-                  current?.maybeDataOrPrevious,
-            )
-          : current != null
-          ? current.toError(error, stackTrace)
-          : Async<R>.error(error, stackTrace: stackTrace);
-    }
+      // Superseded ([RunPolicy.restartable]) or disposed runs still execute,
+      // but stop reporting: their transitions no longer describe the current
+      // intent.
+      bool invalidated() =>
+          disposed || (epoch != null && _runEpochs[key] != epoch);
 
-    // Reported to telemetry even when invalidated: a superseded or disposed
-    // run still received its result — the invalidation says it was not
-    // reported to the callbacks.
-    final invalidation = disposed
-        ? RunInvalidation.disposed
-        : (epoch != null && _runEpochs[key] != epoch)
-        ? RunInvalidation.superseded
-        : RunInvalidation.none;
-    _telemetryResultReceived(
-      dispatchId,
-      result,
-      invalidation,
-      wasOptimistic: optimistic != null,
-    );
+      if (!invalidated()) {
+        if (optimistic != null) {
+          // Optimistic dispatch: the field takes the unconfirmed value now.
+          // Seed the confirmed record so a failure can roll back to it — unless
+          // a run still pending on this key seeded it already, in which case
+          // `current` may be that run's optimistic value. A run completing on
+          // this key meanwhile overwrites it with fresher truth.
+          final confirmed = current?.maybeDataOrPrevious;
+          if (confirmed != null) {
+            _lastConfirmed.putIfAbsent(key, () => confirmed);
+          }
+          onState?.call(optimistic);
+        } else if (emitLoading) {
+          onState?.call(current?.toLoading() ?? Async<R>.loading());
+        }
+      }
 
-    // Callbacks run OUTSIDE the try/catch: an exception thrown by a callback
-    // is a bug in the callback and must propagate, not be reported as an
-    // AsyncError of the operation (which would turn a success into an error).
-    if (invalidation != RunInvalidation.none) return result;
-    if (result is AsyncData<R>) {
-      _lastConfirmed[key] = result;
+      Async<R> result;
+      try {
+        // The dispatch happens inside the framework's try/catch: a handler
+        // (or wiring error) throwing synchronously is caught here, exactly
+        // like an asynchronous failure.
+        result = AsyncData(await operation());
+      } catch (error, stackTrace) {
+        result = optimistic != null
+            ? AsyncError(
+                error,
+                stackTrace: stackTrace,
+                // Roll back to confirmed truth, never to the optimistic value.
+                previous:
+                    _lastConfirmed[key] as AsyncData<R>? ??
+                    current?.maybeDataOrPrevious,
+              )
+            : current != null
+            ? current.toError(error, stackTrace)
+            : Async<R>.error(error, stackTrace: stackTrace);
+      }
+
+      // Reported to telemetry even when invalidated: a superseded or disposed
+      // run still received its result — the invalidation says it was not
+      // reported to the callbacks.
+      final invalidation = disposed
+          ? RunInvalidation.disposed
+          : (epoch != null && _runEpochs[key] != epoch)
+          ? RunInvalidation.superseded
+          : RunInvalidation.none;
+      _telemetryResultReceived(
+        dispatchId,
+        result,
+        invalidation,
+        wasOptimistic: optimistic != null,
+      );
+
+      // Callbacks run OUTSIDE the try/catch: an exception thrown by a callback
+      // is a bug in the callback and must propagate, not be reported as an
+      // AsyncError of the operation (which would turn a success into an error).
+      if (invalidation != RunInvalidation.none) return result;
+      if (result is AsyncData<R>) {
+        _lastConfirmed[key] = result;
+      }
+      switch (result) {
+        case AsyncData<R>(:final value):
+          onState?.call(result);
+          onSuccess?.call(value);
+        case AsyncError<R>(:final error, :final stackTrace):
+          onState?.call(result);
+          onError?.call(error, stackTrace ?? StackTrace.empty);
+        case AsyncLoading<R>():
+          break; // unreachable: result is data or error.
+      }
+      return result;
+    } finally {
+      // Whatever the outcome — reported, invalidated, or a callback that
+      // threw — this run no longer holds its key.
+      _releaseRun(key);
     }
-    switch (result) {
-      case AsyncData<R>(:final value):
-        onState?.call(result);
-        onSuccess?.call(value);
-      case AsyncError<R>(:final error, :final stackTrace):
-        onState?.call(result);
-        onError?.call(error, stackTrace ?? StackTrace.empty);
-      case AsyncLoading<R>():
-        break; // unreachable: result is data or error.
-    }
-    return result;
   }
 }
 
@@ -1024,7 +1093,9 @@ sealed class RunPolicy {
   /// result). There is no separate "debounce" policy because debouncing
   /// alone would not fix result races — a debounced dispatch still needs
   /// latest-wins invalidation once in flight. With the default
-  /// `Duration.zero`, the operation dispatches synchronously.
+  /// `Duration.zero`, the operation dispatches synchronously — and cancels
+  /// a debounced run still waiting on the same key, whose callers resolve
+  /// with this one.
   const factory RunPolicy.restartable({Duration debounce}) =
       RestartableRunPolicy._;
 
