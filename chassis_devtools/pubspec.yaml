@@ -1,5 +1,5 @@
 name: chassis_devtools
-description: Development tooling for chassis telemetry — the live sink that streams a running app to the chassis viewer, file sinks, `dart run chassis_devtools:viewer`, which serves the viewer, and `dart run chassis_devtools:query`, the terminal channel for humans and coding agents.
+description: Chassis DevTools — a live trace viewer, query and replay CLI, and telemetry sinks. Installs globally with Dart and an embedded web UI.
 version: 0.1.0
 repository: https://github.com/pierremrtn/chassis
 homepage: https://pierremrtn.github.io/chassis/
@@ -15,14 +15,16 @@ environment:
 
 resolution: workspace
 
+# Publish the prepared package from `dart run tool/devtools.dart package`.
+# Its UI is embedded; publishing these development sources would omit it.
+publish_to: none
+
 executables:
-  viewer:
-  query:
-  replay:
+  chassis-devtools: chassis_devtools
 
 dependencies:
   args: ^2.6.0
-  chassis_telemetry: ^0.1.0
+  chassis_trace: ^0.1.0
   path: ^1.9.0
   web_socket_channel: ^3.0.0
 

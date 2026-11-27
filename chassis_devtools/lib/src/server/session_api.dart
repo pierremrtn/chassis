@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:chassis_telemetry/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 
 // The session query API — `/api/sessions/:id/{overview,events,dispatches,
 // state,errors}` — as pure functions from a `SessionModel` and the query

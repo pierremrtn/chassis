@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:chassis_devtools/src/sinks/ndjson_writer.dart';
-import 'package:chassis_telemetry/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 
 /// Writes the session to a file as it happens, in the NDJSON form (header
 /// line, then one event per line — `TRACE_FORMAT.md` § Documents).

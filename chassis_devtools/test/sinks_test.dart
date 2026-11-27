@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:chassis_devtools/chassis_devtools.dart';
 import 'package:chassis_devtools/src/sinks/ndjson_writer.dart';
-import 'package:chassis_telemetry/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

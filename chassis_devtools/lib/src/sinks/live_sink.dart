@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:chassis_telemetry/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 /// Connection state of a [LiveSink], for an optional status callback.

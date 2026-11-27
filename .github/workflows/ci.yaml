@@ -155,9 +155,12 @@ jobs:
           cache: npm
           cache-dependency-path: viewer/package-lock.json
       - run: flutter pub get
-      # chassis_devtools ships the built viewer (ui/): build it first.
-      - run: npm ci && npm run build
+      - run: npm ci
         working-directory: viewer
+      - name: Prepare standalone devtools packages with embedded UI
+        run: dart run tool/devtools.dart package
+      - name: Verify native installation and source-independent runtime
+        run: dart run tool/devtools.dart verify
       - name: chassis
         run: dart pub publish --dry-run
         working-directory: chassis
@@ -167,12 +170,19 @@ jobs:
       - name: chassis_builder
         run: dart pub publish --dry-run
         working-directory: chassis_builder
+      - name: chassis_trace
+        run: dart pub publish --dry-run
+        working-directory: build/devtools/chassis_trace
       - name: chassis_telemetry
         run: dart pub publish --dry-run
         working-directory: chassis_telemetry
       - name: chassis_devtools
-        run: dart pub publish --dry-run
-        working-directory: chassis_devtools
+        # Resolve the not-yet-published trace package for the dry-run only.
+        # Pub excludes this overrides file from the published archive.
+        run: |
+          printf 'dependency_overrides:\n  chassis_trace:\n    path: ../chassis_trace\n' > pubspec_overrides.yaml
+          dart pub publish --dry-run
+        working-directory: build/devtools/chassis_devtools
 
   codegen-check:
     name: Codegen up to date

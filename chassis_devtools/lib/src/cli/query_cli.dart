@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:chassis_devtools/src/cli/query_client.dart';
 import 'package:chassis_devtools/src/server/session_summary.dart';
-import 'package:chassis_telemetry/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 
 // `dart run chassis_devtools:query [global options] <command> [options]`
 //
@@ -104,8 +104,7 @@ ArgParser _buildParser() {
     ..addOption(
       'map',
       valueHelp: 'PATH',
-      help:
-          'chassis_map.json (default ./chassis_map.json, else the server\'s).',
+      help: 'Override the session map (fallback: ./chassis_map.json or server map).',
     )
     ..addFlag('help', abbr: 'h', negatable: false, help: 'Show this help.');
 
@@ -715,8 +714,10 @@ class _Query({
   /// The merged graph, and the session model it was merged with (null
   /// when the static map stands alone).
   Future<(Graph, SessionModel?)> _graph() async {
-    final staticMap = await _staticMap();
     final model = await _modelForMap();
+    final staticMap = args.option('map') != null
+        ? await _staticMap()
+        : sessionStaticMap(model) ?? await _staticMap();
     if (staticMap == null && model == null) {
       throw const QueryFailure(
         QueryExit.badFile,
@@ -766,8 +767,8 @@ class _Query({
     }
     if (!graph.hasStaticMap) {
       out.writeln(
-        '(observed only — no static map: run from the app directory, pass --map, '
-        'or enable chassis_builder:chassis_map)',
+        '(observed only — no static map: include chassisMap in TelemetryRecorder, '
+        'or pass --map)',
       );
     }
     out.writeln(renderGraph(graph, kinds: kinds, grep: grep));

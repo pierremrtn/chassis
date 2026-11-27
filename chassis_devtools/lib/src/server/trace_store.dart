@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:chassis_devtools/src/server/marks.dart';
 import 'package:chassis_devtools/src/server/session_summary.dart';
-import 'package:chassis_telemetry/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 import 'package:path/path.dart' as p;
 
 /// Trace files the viewer can open: the recordings directory (where the

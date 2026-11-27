@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chassis_devtools/chassis_devtools.dart';
-import 'package:chassis_telemetry/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -104,6 +104,23 @@ Future<(int, String, String?)> get(Uri url) async {
   }
 }
 
+/// Pauses one prune to exercise a reconnect during asynchronous deletion.
+class PausingTraceStore({required super.directory, super.maxRecordings})
+    extends TraceStore {
+  Future<void> Function()? beforePrune;
+  int completedPrunes = 0;
+
+  @override
+  Future<int> prune({DateTime? now, Set<String> exclude = const {}}) async {
+    final pause = beforePrune;
+    beforePrune = null;
+    await pause?.call();
+    final deleted = await super.prune(now: now, exclude: exclude);
+    completedPrunes++;
+    return deleted;
+  }
+}
+
 void main() {
   late Directory tmp;
   late DevtoolsServer server;
@@ -135,11 +152,120 @@ void main() {
     expect(await getJson(base.resolve('/api/sessions')), isEmpty);
   });
 
+  test(
+    'each app carries its map through reconnect, relay and recording',
+    () async {
+      final viewer = await ViewerClient.connect(base);
+      addTearDown(viewer.close);
+      await viewer.next('hello');
+      TraceHeader mappedHeader(String id) => TraceHeader(
+        id: id,
+        startedAt: DateTime.now().toUtc(),
+        app: id,
+        staticMap: {
+          'format': 'chassis-map',
+          'version': 1,
+          'package': id,
+          'nodes': [
+            {'id': 'vm:$id', 'kind': 'viewModel', 'name': id},
+          ],
+          'edges': [],
+        },
+      );
+      final firstHeader = mappedHeader('one');
+      final secondHeader = mappedHeader('two');
+      final first = LiveSink(base.replace(scheme: 'ws', path: '/ws/app'));
+      final second = LiveSink(base.replace(scheme: 'ws', path: '/ws/app'));
+      first.start(firstHeader);
+      second.start(secondHeader);
+      first.add(event(1));
+      second.add(event(1));
+      await waitFor(
+        () =>
+            server.liveSessions.length == 2 &&
+            server.liveSessions.every((s) => s.eventCount == 1),
+      );
+      expect(server.mapFile, isNull);
+
+      for (final h in [firstHeader, secondHeader]) {
+        final ready = viewer.next('session');
+        viewer.send({'type': 'subscribe', 'sessionId': h.id});
+        final message = await ready;
+        expect((message['header'] as Map)['staticMap'], h.staticMap);
+        final trace = TraceCodec.decode(
+          (await get(base.resolve('/api/sessions/${h.id}'))).$2,
+        );
+        expect(buildGraph(SessionModel.build(trace), null).nodes.keys, [
+          'vm:${h.id}',
+        ]);
+      }
+
+      await first.close();
+      await second.close();
+      await waitFor(() => server.liveSessions.every((s) => !s.live));
+      await server.stop();
+
+      // A fresh server needs neither the app directory nor --map to reopen
+      // these recordings. The apps can also resume their original sessions.
+      server = DevtoolsServer(
+        store: TraceStore(directory: Directory(p.join(tmp.path, 'traces'))),
+      );
+      await server.start(port: 0);
+      base = server.url;
+      for (final h in [firstHeader, secondHeader]) {
+        final file = server.store.fileFor(h);
+        final trace = TraceCodec.decode(file.readAsStringSync());
+        expect(trace.header.staticMap, h.staticMap);
+        expect(buildGraph(SessionModel.build(trace), null).nodes.keys, [
+          'vm:${h.id}',
+        ]);
+      }
+      final resumed = LiveSink(base.replace(scheme: 'ws', path: '/ws/app'));
+      addTearDown(resumed.close);
+      resumed.start(firstHeader);
+      resumed.add(event(2));
+      await waitFor(
+        () =>
+            server.liveSessions.any((s) => s.id == 'one' && s.eventCount == 2),
+      );
+      final trace = TraceCodec.decode(
+        (await get(base.resolve('/api/sessions/one'))).$2,
+      );
+      expect(trace.header.staticMap, firstHeader.staticMap);
+      expect(trace.events.map((e) => e.seq), [1, 2]);
+    },
+  );
+
   test('serves a placeholder page when the UI is not built', () async {
     final (status, body, mime) = await get(base);
     expect(status, 200);
     expect(mime, 'text/html');
     expect(body, contains('npm run build'));
+  });
+
+  test('serves embedded distribution assets without package sources', () async {
+    final bundled = DevtoolsServer(
+      store: TraceStore(directory: null),
+      bundledUi: {
+        '/index.html': base64Encode(
+          gzip.encode(utf8.encode('<h1>embedded</h1>')),
+        ),
+        '/assets/app-123.js': base64Encode(
+          gzip.encode(utf8.encode('const ready = true;')),
+        ),
+      },
+    );
+    await bundled.start(port: 0);
+    addTearDown(bundled.stop);
+    final (status, body, mime) = await get(bundled.url);
+    expect(status, 200);
+    expect(body, '<h1>embedded</h1>');
+    expect(mime, 'text/html');
+    expect((await get(bundled.url.resolve('/session/example'))).$2, body);
+    final asset = await get(bundled.url.resolve('/assets/app-123.js'));
+    expect(asset.$2, 'const ready = true;');
+    expect(asset.$3, 'text/javascript');
+    expect((await get(bundled.url.resolve('/assets/missing.js'))).$1, 404);
   });
 
   test('serves the UI build with SPA fallback and cache headers', () async {
@@ -476,6 +602,146 @@ void main() {
       [false, false, false, true, true],
     );
   });
+
+  for (final bySize in [false, true]) {
+    test(
+      'retention by ${bySize ? 'size' : 'count'} prunes ended sessions while preserving active writes',
+      () async {
+        await server.stop();
+        final directory = Directory(p.join(tmp.path, 'traces'));
+        server = DevtoolsServer(
+          store: TraceStore(
+            directory: directory,
+            maxRecordings: bySize ? 0 : 1,
+            maxBytes: bySize ? 1 : 0,
+          ),
+        );
+        await server.start(port: 0);
+        base = server.url;
+        final activeHeader = TraceHeader(
+          id: 'active',
+          startedAt: DateTime.now().toUtc(),
+        );
+        final active = await connectApp();
+        active.add(TraceCodec.encodeHeaderLine(activeHeader));
+        active.add(TraceCodec.encodeEventLine(event(1)));
+        final activeFile = server.store.fileFor(activeHeader);
+        await waitFor(() => activeFile.existsSync());
+
+        File? previous;
+        for (var i = 0; i < 3; i++) {
+          final endedHeader = TraceHeader(
+            id: 'ended-$i',
+            startedAt: DateTime.now().toUtc(),
+          );
+          final app = await connectApp();
+          app.add(TraceCodec.encodeHeaderLine(endedHeader));
+          app.add(TraceCodec.encodeEventLine(event(1)));
+          await waitFor(
+            () => server.liveSessions.any(
+              (s) => s.id == endedHeader.id && s.eventCount == 1,
+            ),
+          );
+          await app.close();
+          final file = server.store.fileFor(endedHeader);
+          await waitFor(
+            () =>
+                file.existsSync() &&
+                (previous == null || !previous.existsSync()),
+          );
+          await waitFor(
+            () => server.liveSessions.where((s) => !s.live).length == 1,
+          );
+          expect(activeFile.existsSync(), isTrue);
+          final sessions = await getJson(base.resolve('/api/sessions')) as List;
+          expect(
+            sessions,
+            hasLength(2),
+            reason: 'no stale or duplicate listing',
+          );
+          expect(
+            TraceCodec.decode(file.readAsStringSync()).events,
+            hasLength(1),
+          );
+          previous = file;
+        }
+
+        active.add(TraceCodec.encodeEventLine(event(2)));
+        await active.close();
+        await waitFor(() => !previous!.existsSync());
+        await waitFor(
+          () =>
+              server.liveSessions.length == 1 &&
+              !server.liveSessions.single.live,
+        );
+        expect(
+          TraceCodec.decode(activeFile.readAsStringSync()).events,
+          hasLength(2),
+        );
+        expect(await getJson(base.resolve('/api/sessions')), hasLength(1));
+      },
+    );
+  }
+
+  test(
+    'a reconnect waits for retention before reopening a pruned recording',
+    () async {
+      await server.stop();
+      final directory = Directory(p.join(tmp.path, 'traces'));
+      final store = PausingTraceStore(directory: directory, maxRecordings: 1);
+      server = DevtoolsServer(store: store);
+      await server.start(port: 0);
+      base = server.url;
+      final app = await connectApp();
+      app.add(TraceCodec.encodeHeaderLine(header));
+      app.add(TraceCodec.encodeEventLine(event(1)));
+      final file = store.fileFor(header);
+      await waitFor(() => file.existsSync() && store.completedPrunes >= 2);
+      // The next prune will discard this session in favor of a newer file.
+      final newer = File(p.join(directory.path, 'newer.chassis-trace.json'));
+      newer.writeAsStringSync(
+        TraceCodec.encodeJson(Trace(header: header, events: [event(1)])),
+      );
+      newer.setLastModifiedSync(DateTime.now().add(const Duration(seconds: 1)));
+
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      store.beforePrune = () async {
+        entered.complete();
+        await release.future;
+      };
+      await app.close();
+      await entered.future.timeout(const Duration(seconds: 2));
+      final reconnect = await connectApp();
+      try {
+        reconnect.add(TraceCodec.encodeHeaderLine(header));
+        reconnect.add(TraceCodec.encodeEventLine(event(2)));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(server.liveSessions.single.live, isFalse);
+        release.complete();
+        await waitFor(() {
+          if (!file.existsSync()) return false;
+          try {
+            return TraceCodec.decode(file.readAsStringSync()).events.last.seq ==
+                2;
+          } on FormatException {
+            return false;
+          }
+        });
+        final trace = TraceCodec.decode(file.readAsStringSync());
+        expect(trace.header.id, header.id);
+        expect(trace.events.map((e) => e.seq), [2]);
+        expect(
+          file.readAsLinesSync().where((line) => line.contains('"format"')),
+          hasLength(1),
+        );
+        expect(server.liveSessions.single.live, isTrue);
+      } finally {
+        if (!release.isCompleted) release.complete();
+        await reconnect.close();
+      }
+    },
+  );
 
   test(
     'a session that ends without an event is dropped, file included',

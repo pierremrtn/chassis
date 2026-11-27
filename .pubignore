@@ -1,0 +1,13 @@
+# Match the repository's .gitignore, but let pub inspect prepared releases.
+# Git still ignores build/devtools; package-level .pubignore files apply there.
+.dart_tool/
+build/*
+!/build/devtools/
+*.iml
+/chassis/pubspec.lock
+/chassis_flutter/pubspec.lock
+/chassis_builder/pubspec.lock
+/chassis_builder/example/pubspec.lock
+/examples/todo/pubspec.lock
+site/
+.agents/

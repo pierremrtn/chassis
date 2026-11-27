@@ -1,4 +1,6 @@
-# The built viewer (ui/) is NOT ignored: it ships with the package.
+# Release preparation embeds the built UI in lib/src/server/embedded_ui.dart.
+ui/
 .dart_tool/
 build/
 pubspec.lock
+pubspec_overrides.yaml

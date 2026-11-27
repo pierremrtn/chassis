@@ -8,12 +8,12 @@ import 'dart:io';
 import 'package:chassis_devtools/chassis_devtools.dart';
 import 'package:chassis_devtools/src/cli/query_cli.dart';
 import 'package:chassis_devtools/src/cli/query_client.dart';
-import 'package:chassis_telemetry/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 final File fixture = File(
-  '../chassis_telemetry/test/fixtures/sample.chassis-trace.json',
+  '../chassis_trace/test/fixtures/sample.chassis-trace.json',
 );
 final File todoMap = File('../examples/todo/chassis_map.json');
 
@@ -78,6 +78,52 @@ void main() {
 
   group('file mode', () {
     List<String> file(List<String> rest) => ['--file', fixture.path, ...rest];
+
+    test(
+      'map uses the recorded architecture unless --map overrides it',
+      () async {
+        final tmp = Directory.systemTemp.createTempSync('chassis_embedded_map');
+        addTearDown(() => tmp.deleteSync(recursive: true));
+        final recorded = File(p.join(tmp.path, 'recorded.json'));
+        recorded.writeAsStringSync(
+          TraceCodec.encodeJson(
+            Trace(
+              header: TraceHeader(
+                id: 'embedded',
+                startedAt: DateTime.now(),
+                staticMap: {
+                  'format': 'chassis-map',
+                  'version': 1,
+                  'nodes': [
+                    {
+                      'id': 'vm:Offline',
+                      'kind': 'viewModel',
+                      'name': 'Offline',
+                    },
+                  ],
+                  'edges': [],
+                },
+              ),
+              events: [],
+            ),
+          ),
+        );
+        final args = ['--file', recorded.path, '--format', 'json'];
+        final embedded = await query([...args, 'map']);
+        expect(embedded.code, 0);
+        expect((embedded.json as Map)['hasStaticMap'], isTrue);
+        expect(
+          ((embedded.json as Map)['nodes'] as List).single['id'],
+          'vm:Offline',
+        );
+        final override = await query([...args, '--map', todoMap.path, 'map']);
+        expect(override.code, 0);
+        expect(
+          (override.json as Map)['nodes'],
+          isNot(contains(containsPair('id', 'vm:Offline'))),
+        );
+      },
+    );
 
     test('overview', () async {
       final run = await query(file(['overview']));

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Add the globally installable `chassis-devtools` command, with viewer, query,
+  and replay subcommands. Embed the UI when preparing a release so the native
+  executable works independently of its installation directory.
+- Depend on the Dart-only `chassis_trace` package instead of Flutter telemetry.
+- Add source development with automatic server restart, isolated installation
+  verification, and a standalone static demo with a preloaded trace.
+- Show every live session as a home-screen card, separately from recordings.
+- Use session-embedded architecture maps in the viewer and query CLI,
+  retaining them through live initialization, reconnection and recordings.
+- Apply recording retention to disconnected sessions after their final
+  writes are flushed, and remove pruned sessions from the in-memory list.
+- Serialize pruning and wait before reconnecting a recording, preserving
+  active writes and avoiding duplicate file listings.
+
 ## 0.1.0
 
 - Initial release: `LiveSink` (WebSocket NDJSON stream to the viewer),

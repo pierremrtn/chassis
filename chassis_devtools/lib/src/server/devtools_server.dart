@@ -4,11 +4,12 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:chassis_devtools/src/server/marks.dart';
+import 'package:chassis_devtools/src/server/embedded_ui.dart';
 import 'package:chassis_devtools/src/server/session_api.dart';
 import 'package:chassis_devtools/src/server/session_summary.dart';
 import 'package:chassis_devtools/src/server/trace_store.dart';
 import 'package:chassis_devtools/src/sinks/ndjson_writer.dart';
-import 'package:chassis_telemetry/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 import 'package:path/path.dart' as p;
 
 /// Version of the viewer protocol spoken on `/ws/viewer`.
@@ -39,6 +40,7 @@ class DevtoolsServer {
     this.uiDirectory,
     this.persist = true,
     this.mapFile,
+    this.bundledUi = embeddedUi,
     this.broadcastLatency = const Duration(milliseconds: 25),
   });
 
@@ -55,12 +57,17 @@ class DevtoolsServer {
   /// A static map (`map.json` from `chassis_builder`) served on `/api/map`.
   final File? mapFile;
 
+  /// Distribution assets. Empty in source development, embedded by the
+  /// package preparation command. An explicit [uiDirectory] takes priority.
+  final Map<String, String> bundledUi;
+
   /// How long events coalesce before a batch is pushed to browsers.
   final Duration broadcastLatency;
 
   HttpServer? _http;
   final Map<String, _LiveSession> _live = {};
   final Set<_ViewerClient> _viewers = {};
+  Future<void> _pruning = Future<void>.value();
 
   /// The bound address, once started.
   Uri get url {
@@ -87,7 +94,8 @@ class DevtoolsServer {
     if (_http != null) throw StateError('server already started');
     final server = await HttpServer.bind(host, port);
     _http = server;
-    unawaited(store.prune());
+    _schedulePrune();
+    await _pruning;
     server.listen((request) {
       _handle(request).catchError((Object error, StackTrace stack) {
         stderr.writeln('[chassis_devtools] ${request.uri}: $error\n$stack');
@@ -109,11 +117,12 @@ class DevtoolsServer {
       await viewer.socket.close();
     }
     _viewers.clear();
-    for (final session in _live.values) {
+    for (final session in _live.values.toList()) {
       await session.socket?.close();
       await session.writer?.close();
     }
     await server.close(force: true);
+    await _pruning;
   }
 
   // ── Routing ─────────────────────────────────────────────────────────────
@@ -171,7 +180,7 @@ class DevtoolsServer {
       case ['api', 'sessions'] when request.method == 'DELETE':
         _json(response, {'deleted': await _deleteRecordings()});
       case ['api', 'sessions']:
-        final files = await store.list(exclude: _writingPaths);
+        final files = await store.list(exclude: _listedPaths);
         _json(response, [
           for (final s in liveSessions) s.toJson(),
           for (final s in files) s.toJson(),
@@ -222,11 +231,51 @@ class DevtoolsServer {
 
   // ── Recordings ──────────────────────────────────────────────────────────
 
-  /// The files live sessions are writing: listed once, never pruned.
-  Set<String> get _writingPaths => {
+  /// Files already represented by an in-memory session, including ended
+  /// sessions: listing them again as files would duplicate the recording.
+  Set<String> get _listedPaths => {
     for (final s in _live.values)
       if (s.file != null) ...[s.file!.path, s.file!.absolute.path],
   };
+
+  /// Protect connected sessions and their final pending writes only.
+  Set<String> get _writingPaths => {
+    for (final s in _live.values)
+      if (s.file != null && (s.connected || s.pendingFlushes > 0)) ...[
+        s.file!.path,
+        s.file!.absolute.path,
+      ],
+  };
+
+  void _schedulePrune() {
+    if (_http == null) return;
+    _pruning = _pruning
+        .then((_) async {
+          final deleted = await store.prune(exclude: _writingPaths);
+          if (deleted == 0) return;
+          // A pruned file must also disappear from the in-memory listing and
+          // query cache. Connected sessions cannot open during this operation.
+          for (final session in _live.values.toList()) {
+            final file = session.file;
+            if (session.connected ||
+                session.pendingFlushes > 0 ||
+                file == null) {
+              continue;
+            }
+            if (!file.existsSync()) {
+              _live.remove(session.header.id);
+              await session.writer?.close();
+            }
+          }
+          _fileModels.clear();
+          _broadcastAll({'type': 'sessions'});
+        })
+        .catchError((Object error, StackTrace stack) {
+          stderr.writeln(
+            '[chassis_devtools] pruning recordings: $error\n$stack',
+          );
+        });
+  }
 
   /// Deletes one recording — an ended session still in memory, or a file —
   /// with its marks. False when there is none.
@@ -487,6 +536,32 @@ class DevtoolsServer {
     final response = request.response;
     final dir = uiDirectory;
     if (dir == null || !await File(p.join(dir.path, 'index.html')).exists()) {
+      if (bundledUi.isNotEmpty) {
+        final path = request.uri.path == '/' ? '/index.html' : request.uri.path;
+        final key = bundledUi.containsKey(path)
+            ? path
+            : path.startsWith('/assets/')
+            ? null
+            : '/index.html';
+        final encoded = key == null ? null : bundledUi[key];
+        if (encoded == null) {
+          response.statusCode = HttpStatus.notFound;
+        } else {
+          response.headers.set(
+            HttpHeaders.contentTypeHeader,
+            _mimeTypes[p.extension(key!)] ?? 'application/octet-stream',
+          );
+          response.headers.set(
+            HttpHeaders.cacheControlHeader,
+            key.startsWith('/assets/')
+                ? 'public, max-age=31536000, immutable'
+                : 'no-cache',
+          );
+          response.add(gzip.decode(base64Decode(encoded)));
+        }
+        await response.close();
+        return;
+      }
       response.headers.contentType = ContentType.html;
       response.write(_placeholderPage);
       await response.close();
@@ -542,50 +617,63 @@ class DevtoolsServer {
 
   void _handleApp(WebSocket socket) {
     _LiveSession? session;
-    socket.listen(
-      (Object? data) {
-        if (data is! String) return;
-        for (final line in const LineSplitter().convert(data)) {
-          if (line.trim().isEmpty) continue;
-          final Map<String, Object?> json;
-          try {
-            json = (jsonDecode(line) as Map).cast<String, Object?>();
-          } catch (_) {
-            continue; // not JSON: ignore the line, keep the socket
-          }
-          if (json.containsKey('format')) {
+    socket
+        .asyncMap<void>((Object? data) async {
+          if (data is! String) return;
+          for (final line in const LineSplitter().convert(data)) {
+            if (line.trim().isEmpty) continue;
+            final Map<String, Object?> json;
             try {
-              TraceCodec.checkFormat(json);
-            } on FormatException catch (e) {
-              socket.close(WebSocketStatus.unsupportedData, e.message);
-              return;
+              json = (jsonDecode(line) as Map).cast<String, Object?>();
+            } catch (_) {
+              continue; // not JSON: ignore the line, keep the socket
             }
-            final header = TraceHeader.fromJson(
-              (json['session'] as Map).cast<String, Object?>(),
-            );
-            session = _openSession(header, socket);
-            continue;
+            if (json.containsKey('format')) {
+              try {
+                TraceCodec.checkFormat(json);
+              } on FormatException catch (e) {
+                socket.close(WebSocketStatus.unsupportedData, e.message);
+                return;
+              }
+              final header = TraceHeader.fromJson(
+                (json['session'] as Map).cast<String, Object?>(),
+              );
+              session = await _openSession(header, socket);
+              continue;
+            }
+            final current = session;
+            if (current == null) continue; // events before a header: dropped
+            final TraceEvent event;
+            try {
+              event = TraceEvent.fromJson(json);
+            } catch (_) {
+              continue;
+            }
+            if (event.seq <= current.lastSeq) continue; // resumed duplicate
+            current.append(event);
+            _scheduleBroadcast(current);
           }
-          final current = session;
-          if (current == null) continue; // events before a header: dropped
-          final TraceEvent event;
-          try {
-            event = TraceEvent.fromJson(json);
-          } catch (_) {
-            continue;
-          }
-          if (event.seq <= current.lastSeq) continue; // resumed duplicate
-          current.append(event);
-          _scheduleBroadcast(current);
-        }
-      },
-      onDone: () => _closeSession(session, socket),
-      onError: (Object _) => _closeSession(session, socket),
-      cancelOnError: true,
-    );
+        })
+        .listen(
+          (_) {},
+          onDone: () => _closeSession(session, socket),
+          onError: (Object _) => _closeSession(session, socket),
+          cancelOnError: true,
+        );
   }
 
-  _LiveSession _openSession(TraceHeader header, WebSocket socket) {
+  Future<_LiveSession> _openSession(
+    TraceHeader header,
+    WebSocket socket,
+  ) async {
+    // Reconnection must not race deletion of its old file. Check and
+    // register without yielding once all scheduled prunes have finished.
+    Future<void> pending;
+    do {
+      pending = _pruning;
+      await pending;
+    } while (!identical(pending, _pruning));
+
     final existing = _live[header.id];
     if (existing != null) {
       // The app reconnected: resume the same session.
@@ -617,7 +705,7 @@ class DevtoolsServer {
     });
     _broadcastAll({'type': 'sessions'});
     // Every new recording makes room under the retention policy.
-    if (persist) unawaited(store.prune(exclude: _writingPaths));
+    if (persist) _schedulePrune();
     return session;
   }
 
@@ -642,19 +730,26 @@ class DevtoolsServer {
     session.endedAt = DateTime.now().toUtc();
     session.notifyDisconnected();
     _flushBroadcast(session);
-    if (session.events.isEmpty) {
-      // Connected and left without a single event (a hot restart, an app
-      // that never dispatched): nothing to list. The header-only file goes
-      // with the next prune — unless the app comes back to it meanwhile,
-      // which the prune sees.
-      _live.remove(session.header.id);
-      unawaited(() async {
-        await session.writer?.close();
-        if (persist) await store.prune(exclude: _writingPaths);
-      }());
-    } else {
-      unawaited(session.writer?.flush());
-    }
+    session.pendingFlushes++;
+    unawaited(() async {
+      try {
+        await session.writer?.flush();
+      } catch (error, stack) {
+        stderr.writeln('[chassis_devtools] flushing recording: $error\n$stack');
+      } finally {
+        session.pendingFlushes--;
+        if (!session.connected &&
+            session.pendingFlushes == 0 &&
+            session.events.isEmpty &&
+            identical(_live[session.header.id], session)) {
+          _live.remove(session.header.id);
+          _broadcastAll({'type': 'sessions'});
+        }
+        // Ended sessions are eligible only after their final events have
+        // reached disk. A reconnected session remains protected.
+        if (persist) _schedulePrune();
+      }
+    }());
     _broadcastAll({'type': 'session-ended', 'sessionId': session.header.id});
     _broadcastAll({'type': 'sessions'});
   }
@@ -787,6 +882,7 @@ class _LiveSession {
   Stream<void> get changes => _changes.stream;
   int lastSeq = 0;
   bool connected = true;
+  int pendingFlushes = 0;
   DateTime? endedAt;
   WebSocket? socket;
   File? file;
@@ -858,9 +954,14 @@ class _ViewerClient {
 /// null when it cannot be located (e.g. running from a snapshot without a
 /// package config).
 Future<Directory?> packagedUiDirectory() async {
-  final uri = await Isolate.resolvePackageUri(
-    Uri.parse('package:chassis_devtools/chassis_devtools.dart'),
-  );
+  final Uri? uri;
+  try {
+    uri = await Isolate.resolvePackageUri(
+      Uri.parse('package:chassis_devtools/chassis_devtools.dart'),
+    );
+  } on UnsupportedError {
+    return null; // Native executable: uses its embedded UI.
+  }
   if (uri == null) return null;
   final packageRoot = p.dirname(p.dirname(uri.toFilePath()));
   return Directory(p.join(packageRoot, 'ui'));
