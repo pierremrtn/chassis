@@ -1,8 +1,8 @@
 // Fixtures for `chassis_visible_error_path` (E1).
 //
-// run()/read() on a ViewModel must include onState or onError among their
-// named arguments; onSuccess alone (or no callbacks) leaves failures
-// invisible. watch() is NOT covered by this rule.
+// run()/read()/watch() on a ViewModel must include onState or onError
+// among their named arguments; onSuccess or onData alone (or no callbacks)
+// leaves failures invisible.
 
 // ignore_for_file: unnecessary_this
 
@@ -43,9 +43,27 @@ class E1ViewModel extends ViewModel<int, Object> {
   void loadWithOnState() =>
       read(LoadTodosQuery(), onState: (_) => setState(state + 1));
 
-  // GOOD: watch() is not this rule's business (it has its own assert).
+  // BAD: onData alone passes watch()'s runtime assert, and every error of
+  // the stream is dropped.
   void watchWithDataOnly() =>
+      // expect_lint: chassis_visible_error_path
       watch(WatchTodosQuery(), onData: (_) => setState(state + 1));
+
+  // BAD: onDone says nothing about failures either.
+  void watchWithDoneOnly() =>
+      // expect_lint: chassis_visible_error_path
+      watch(WatchTodosQuery(), onDone: () => setState(0));
+
+  // GOOD: watch() with onState.
+  void watchWithOnState() =>
+      watch(WatchTodosQuery(), onState: (_) => setState(state + 1));
+
+  // GOOD: onError on top of onData makes stream errors visible.
+  void watchWithOnError() => watch(
+    WatchTodosQuery(),
+    onData: (_) => setState(state + 1),
+    onError: (error, stack) => sendEvent(error),
+  );
 }
 
 class E1SubViewModel extends E1ViewModel {

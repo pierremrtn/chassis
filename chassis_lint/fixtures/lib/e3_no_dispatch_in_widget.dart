@@ -21,21 +21,18 @@ class E3ViewModel extends ViewModel<int, Object> {
 }
 
 // BAD: a widget dispatching through the mediator directly (the "subtype of
-// Mediator" branch of the rule).
-class const DispatchingWidget({super.key, required final Mediator mediator})
-    extends StatelessWidget {
+// Mediator" branch of the rule). The mediator is read from the tree: a
+// widget *holding* one is `chassis_no_mediator_dependency`'s business.
+class const DispatchingWidget({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // expect_lint: chassis_no_dispatch_in_widget
-    mediator.run(SaveTodoCommand('title'));
+    context.read<Mediator>().run(SaveTodoCommand('title'));
     return const SizedBox();
   }
 }
 
-class const GeneratedDispatchWidget({
-  super.key,
-  required final GeneratedAppMediator mediator,
-}) extends StatefulWidget {
+class const GeneratedDispatchWidget({super.key}) extends StatefulWidget {
   @override
   State<GeneratedDispatchWidget> createState() =>
       _GeneratedDispatchWidgetState();
@@ -48,7 +45,7 @@ class _GeneratedDispatchWidgetState extends State<GeneratedDispatchWidget> {
   void initState() {
     super.initState();
     // expect_lint: chassis_no_dispatch_in_widget
-    widget.mediator.run(SaveTodoCommand('title'));
+    context.read<GeneratedAppMediator>().run(SaveTodoCommand('title'));
   }
 
   @override
@@ -64,9 +61,4 @@ class const DelegatingWidget({super.key}) extends StatelessWidget {
       child: const SizedBox(),
     );
   }
-}
-
-// GOOD: a non-widget, non-ViewModel service may hold and use the mediator.
-class SyncService(final Mediator _mediator) {
-  Future<void> synchronize() => _mediator.run(SaveTodoCommand('sync'));
 }

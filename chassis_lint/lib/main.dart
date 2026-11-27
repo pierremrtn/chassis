@@ -30,12 +30,15 @@ class ChassisLintPlugin extends Plugin {
     registry.registerWarningRule(ChassisNoManualSubscriptionInViewModel());
     registry.registerWarningRule(ChassisViewModelTestingSeam());
     registry.registerWarningRule(ChassisNoStringifiedError());
+    registry.registerWarningRule(ChassisRunKeyResultType());
+    registry.registerWarningRule(ChassisOptimisticKey());
     // Widget discipline.
     registry.registerWarningRule(ChassisNoDispatchInWidget());
     registry.registerWarningRule(ChassisProviderValueWithViewModel());
     // Messages.
     registry.registerWarningRule(ChassisMessageShape());
     registry.registerWarningRule(ChassisMessageNaming());
+    registry.registerWarningRule(ChassisMessageParams());
     registry.registerWarningRule(ChassisNoFreezedMessage());
     // Handlers.
     registry.registerWarningRule(ChassisHandlerNaming());
@@ -45,6 +48,7 @@ class ChassisLintPlugin extends Plugin {
     registry.registerWarningRule(ChassisNoAsyncFallback());
     registry.registerWarningRule(ChassisNoCatchChassisError());
     registry.registerWarningRule(ChassisNoGlobalMediator());
+    registry.registerWarningRule(ChassisNoMediatorDependency());
     registry.registerWarningRule(ChassisNoInitializeInTests());
   }
 }

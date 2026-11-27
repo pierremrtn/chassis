@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-/// Verifies the three chassis_lint rules against the `fixtures/` package.
+/// Verifies the chassis_lint rules against the `fixtures/` package.
 ///
 /// The fixtures contain bad code annotated with `// expect_lint: <rule>`
 /// comments (the diagnostic is expected on the line below the comment) and

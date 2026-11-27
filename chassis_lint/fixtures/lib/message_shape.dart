@@ -15,10 +15,16 @@ final class UpdateTitleCommand extends Command<void> {
 
   // expect_lint: chassis_message_shape
   String title;
+
+  @override
+  Map<String, Object?> get params => {'title': title};
 }
 
 // GOOD: abstract intermediates may stay open.
 abstract base class TodoScopedCommand extends Command<void> {}
 
 // GOOD: final + immutable (see also messages.dart).
-final class ArchiveTodoCommand(final String id) extends Command<void>;
+final class ArchiveTodoCommand(final String id) extends Command<void> {
+  @override
+  Map<String, Object?> get params => {'id': id};
+}

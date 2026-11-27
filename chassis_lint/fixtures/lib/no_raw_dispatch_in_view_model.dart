@@ -20,5 +20,6 @@ class RawDispatchViewModel extends ViewModel<int, Object> {
   }
 }
 
-// GOOD: the inherited dispatch methods (see e1/e2/e3 fixtures), and
-// non-ViewModel services holding a mediator (see SyncService in e3).
+// GOOD: the inherited dispatch methods (see e1/e2/e3 fixtures). A
+// non-ViewModel class holding a mediator is no better — see
+// no_mediator_dependency.dart.

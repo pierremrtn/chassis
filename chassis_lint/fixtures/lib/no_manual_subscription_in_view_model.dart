@@ -17,7 +17,7 @@ class TickerViewModel extends ViewModel<int, Object> {
 
   // GOOD: the sanctioned path.
   void watchAll() =>
-      watch(WatchTodosQuery(), onData: (_) => setState(state + 1));
+      watch(WatchTodosQuery(), onState: (_) => setState(state + 1));
 }
 
 // GOOD: repositories manage their own subscriptions.
