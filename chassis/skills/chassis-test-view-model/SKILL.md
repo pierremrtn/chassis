@@ -69,7 +69,7 @@ mediator.whenRun<AddTodoCommand, Todo>(
 **The production registration guards apply unchanged** — `when*` registers through the real `Mediator` registration methods:
 
 - A second stub for the same message type throws `DuplicateHandlerError`. To change behavior mid-test, make the closure itself conditional (a counter, a flag, a `Completer`) — don't re-stub.
-- A stub keyed by an abstract message type throws `ArgumentError`. Give inference the concrete type: `whenRun<AddTodoCommand, Todo>(...)` or `whenRun((AddTodoCommand cmd) async => ...)`.
+- A stub keyed by an abstract message type throws `AbstractMessageTypeError`. Give inference the concrete type: `whenRun<AddTodoCommand, Todo>(...)` or `whenRun((AddTodoCommand cmd) async => ...)`.
 
 Stub **every** message the ViewModel dispatches, including watches started in its constructor. A missing stub does not crash — it surfaces as a soft `AsyncError` (`HandlerNotRegisteredError`) through the ViewModel's callbacks — which means the failure shows up as a confusing assertion mismatch somewhere else.
 

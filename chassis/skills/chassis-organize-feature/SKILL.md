@@ -24,7 +24,7 @@ Chassis enforces a layered architecture. The directory structure should make tho
 
 The layout is not bureaucracy. The capabilities of a feature are the list of files in `application/<feature>/`. The contract with the outside world is the list of files in `domain/<feature>/`. A new contributor can read those two folders and know what the feature can do.
 
-The structure also feeds code generation: handler discovery walks the import graph from the `@ChassisApp` (or `@chassisModule`) library, so a per-feature barrel that exports the application layer is what makes handlers reachable. The walk **never crosses a package boundary** — a handler living in another package is invisible to `@ChassisApp` even when the app imports that package's barrel; it enters the mediator only through a `@chassisModule` declared in its own package. Completeness is checked at build time: a concrete Command or Query reachable from the `@ChassisApp` graph with **no handler fails the build** (annotate the message with `@unhandledMessage` to opt out while its handler is being written). See `chassis-register-handler-with-codegen`.
+The structure also feeds code generation: in the app's own package the generator scans every library under `lib/`, so a handler is registered wherever its file lives — no barrel is needed for discovery. Discovery **never crosses a package boundary** — a handler living in another package is invisible to `@ChassisApp` even when the app imports that package's barrel; it enters the mediator only through a `@chassisModule` declared in its own package, in a library whose imports and exports reach every handler. Completeness is checked at build time: a concrete Command or Query in the app's scope with **no handler fails the build** (annotate the message with `@unhandledMessage` to opt out while its handler is being written). See `chassis-register-handler-with-codegen`.
 
 ## The Four Layers
 
@@ -49,7 +49,7 @@ lib/features/orders/
   ├── application/
   ├── domain/
   ├── infrastructure/
-  └── orders.dart          # barrel exporting the application layer
+  └── orders.dart          # optional barrel exporting the application layer
 ```
 
 Adding a feature means creating one folder. Removing a feature means deleting one folder. Cross-feature dependencies — when a handler in `orders/application/` needs `users/domain/user_repository.dart` — are explicit imports across feature boundaries.
@@ -70,7 +70,7 @@ Simpler at small scale; harder to keep tidy as features multiply. The Quick Star
 
 The composition root is split across two files with one-way imports:
 
-- **`lib/mediator.dart`** holds the `@ChassisApp(mediatorName: 'AppMediator') library;` directive and the imports (feature barrels) that make every handler reachable. The generator emits `lib/mediator.chassis.dart` next to it: `class AppMediator extends Mediator` with **only a registration constructor** — handler dependencies as required named parameters, all handlers registered in the constructor body. No per-message methods.
+- **`lib/mediator.dart`** holds the `@ChassisApp(mediatorName: 'AppMediator') library;` directive. It imports no handler: the generator scans every library under `lib/`. The generator emits `lib/mediator.chassis.dart` next to it: `class AppMediator extends Mediator` with **only a registration constructor** — handler dependencies as required named parameters, all handlers registered in the constructor body. No per-message methods.
 - **`lib/main.dart`** constructs the infrastructure implementations, installs the mediator once with `Chassis.initialize(AppMediator(...))`, then calls `runApp`.
 
 ```dart
@@ -79,8 +79,6 @@ The composition root is split across two files with one-way imports:
 library;
 
 import 'package:chassis/chassis.dart';
-import 'package:app/features/orders/orders.dart';
-import 'package:app/features/users/users.dart';
 ```
 
 ```dart
@@ -114,7 +112,7 @@ When an app outgrows a single package — or a repo standard mandates a package 
 
 Chassis's Domain *and* Application layers both leave the app. A handler orchestrates ports and entities and never touches Flutter, so it belongs with them — leaving handlers behind would force the domain package to be imported by code it should know nothing about. Presentation stays in the app because it is Flutter; Infrastructure stays in the app because implementations depend on external SDKs and are wired by the composition root, which must see both the ports (domain package) and their implementations.
 
-**Wiring is the `@chassisModule` mechanism, and it is required, not optional.** The import-graph walk from `@ChassisApp` is restricted to the app's own package, so handlers in the domain package are invisible to it no matter what the app imports. The domain package therefore declares a module in its barrel, exactly like a shared module (mechanics in the next section):
+**Wiring is the `@chassisModule` mechanism, and it is required, not optional.** Discovery from `@ChassisApp` is restricted to the app's own package, so handlers in the domain package are invisible to it no matter what the app imports. The domain package therefore declares a module in its barrel, exactly like a shared module (mechanics in the next section):
 
 ```dart
 // package domain — lib/domain.dart (barrel)
@@ -139,7 +137,7 @@ import 'package:chassis/chassis.dart';
 import 'package:domain/domain.dart';
 ```
 
-The module class **generates nothing** — its only role is cross-package handler discovery: listing `DomainModule` tells the app-side generator to walk the domain package's import graph from its barrel and register its handlers on `AppMediator`. There is no build-order constraint between the packages; only the app package needs `chassis_builder` + `build_runner` (keeping them as dev dependencies of the domain package is optional — running the builder there generates nothing but validates the module declaration early).
+The module class **generates nothing** — its only role is cross-package handler discovery: listing `DomainModule` tells the app-side generator to walk the domain package's import graph from its barrel and register its handlers on `AppMediator`. There is no build-order constraint between the packages; only the app package needs `chassis_builder` + `build_runner` (keeping them as dev dependencies of the domain package is optional — running the builder there generates nothing but validates the module declaration early, including that the barrel reaches every `@chassisHandler` of the package).
 
 Two things stay put in the split:
 
@@ -152,8 +150,8 @@ Inside each package, keep the feature-first sub-structure: `src/domain/orders/`,
 
 When a feature must be shared across applications (an auth flow, a billing engine), it becomes its own **package** with the same layers, plus two module-specific pieces:
 
-1. **A barrel that reaches every handler.** The package's entry library (`lib/auth.dart`) exports the application layer. Handler discovery walks the import graph from the module declaration, so the barrel is what makes handlers reachable.
-2. **A `@chassisModule` declaration class** in that barrel. It generates nothing: its single role is cross-package handler discovery, because the import-graph walk never crosses a package boundary on its own.
+1. **A barrel that reaches every handler.** The package's entry library (`lib/auth.dart`) exports the application layer. Handler discovery walks the import graph from the module declaration, so the barrel is what makes handlers reachable — the module's own build fails when a `@chassisHandler` of the package is reached by no module library.
+2. **A `@chassisModule` declaration class** in that barrel. It generates nothing: its single role is cross-package handler discovery, because discovery never crosses a package boundary on its own.
 
 ```dart
 // package auth — lib/auth.dart
@@ -178,7 +176,7 @@ import 'package:auth/auth.dart';
 import 'package:chassis/chassis.dart';
 ```
 
-The generated `AppMediator` registers the module's handlers alongside the app's own and requires their dependencies in its constructor. Completeness is build-enforced: a module message without a handler — like any concrete message reachable from the `@ChassisApp` graph — fails the app's build, and a module whose barrel reaches no handler is a build error too. There is no runtime merge step.
+The generated `AppMediator` registers the module's handlers alongside the app's own and requires their dependencies in its constructor. Completeness is build-enforced: a module message without a handler — like any concrete message in the app's scope — fails the app's build, and a module whose barrel reaches no handler, or misses one of its package's handlers, is a build error too. There is no runtime merge step.
 
 **Shared ViewModels are message-direct and therefore app-agnostic by construction.** They dispatch the module's own message types and never name any mediator:
 
@@ -202,7 +200,7 @@ The module ships without knowing which app hosts it: its presentation layer depe
 - **DO** organize code into the four layers (Presentation, Application, Domain, Infrastructure). *The architecture rests on this separation; every other rule assumes it.*
 - **DO** put each Command / Query and its handler in **one file** — `<message_name>_command.dart` or `<message_name>_query.dart`. *Co-location maps the application's capabilities to the directory listing.*
 - **DO** use snake_case file names matching the message name: `create_order_command.dart` for `CreateOrderCommand`, `watch_user_profile_query.dart` for `WatchUserProfileQuery`.
-- **DO** maintain a per-feature barrel (`features/orders/orders.dart`) exporting the application layer, and import every feature barrel from the `@ChassisApp` library. *Handler discovery walks the import graph. A message-handler file no barrel reaches is invisible to the generator: the handler goes unregistered, and because the missing-handler build check cannot see the message either, the failure surfaces only at runtime dispatch (`HandlerNotRegisteredError`). Complete barrels are what arm the build-time guarantee.*
+- **DO** export every application file from the barrel of a module package (`lib/auth.dart`). *An app composing the module discovers handlers by following the imports and exports of the `@chassisModule` library; the module's own build fails on a handler the barrel does not reach. Inside the app's own package no barrel is needed for discovery — the generator scans every library under `lib/` — so a feature barrel there is only an import convenience.*
 - **DO** colocate a screen's `ViewModel`, `State`, and `Event` files under the screen folder. *They evolve together; splitting them across the project creates merge conflicts and navigation friction.*
 - **DO** put repository **interfaces** in `domain/<feature>/<resource>_repository.dart`. *The interface is part of the domain contract; the implementation is infrastructure.*
 - **DO** put repository **implementations** in `infrastructure/<feature>/<provider>_<resource>_repository.dart` (e.g. `firestore_user_repository.dart`, `dio_payment_gateway.dart`). *Naming the provider in the file name makes swap-out obvious.*
@@ -228,7 +226,7 @@ The module ships without knowing which app hosts it: its presentation layer depe
 - [ ] **Step 3 — Define the domain.** `domain/<feature>/` gets the entities, value objects, repository interfaces (`<resource>_repository.dart`), and domain errors. *No imports from `application/`, `presentation/`, or `infrastructure/`.*
 - [ ] **Step 4 — Implement the repositories.** `infrastructure/<feature>/<provider>_<resource>_repository.dart` implements the domain interface and maps infrastructure exceptions to domain errors. See `chassis-handle-errors`.
 - [ ] **Step 5 — Author the application layer.** `application/<feature>/<message_name>_command.dart` (or `_query.dart`) — one Command/Query + its handler per file, co-located. See `chassis-create-command`, `chassis-create-read-query`, `chassis-create-watch-query`.
-- [ ] **Step 6 — Update the feature barrel** to export the new application files, so the `@ChassisApp` (or `@chassisModule`) library reaches the handlers. Then run `dart run build_runner build --delete-conflicting-outputs`. A reachable message whose handler is missing fails the build — annotate it with `@unhandledMessage` if the handler intentionally comes later.
+- [ ] **Step 6 — Regenerate the mediator** with `dart run build_runner build --delete-conflicting-outputs`. In the app's own package the new handlers are discovered wherever they live; in a module package, first export the new application files from the barrel so the `@chassisModule` library reaches them. A message whose handler is missing fails the build — annotate it with `@unhandledMessage` if the handler intentionally comes later.
 - [ ] **Step 7 — Build the presentation layer.** `presentation/<screen_name>/<screen_name>_screen.dart`, `<screen_name>_view_model.dart`, `<screen_name>_state.dart`, `<screen_name>_event.dart` — co-located. ViewModels import the feature's messages and dispatch them directly. See `chassis-create-view-model`.
 - [ ] **Step 8 — Mirror the structure under `test/`** for unit tests of handlers and view models.
 
@@ -279,7 +277,7 @@ lib/features/orders/
   └── orders.dart                               # barrel: exports application/ + domain contract
 ```
 
-The `application/` listing alone — `create_order_command.dart`, `cancel_order_command.dart`, `get_order_query.dart`, `watch_order_status_query.dart` — answers the question "what does the orders feature do?". The barrel keeps every handler reachable from the composition root:
+The `application/` listing alone — `create_order_command.dart`, `cancel_order_command.dart`, `get_order_query.dart`, `watch_order_status_query.dart` — answers the question "what does the orders feature do?". The barrel is an import convenience — one import gives presentation code the feature's messages and domain contract; handler discovery does not depend on it:
 
 ```dart
 // lib/features/orders/orders.dart
@@ -388,7 +386,6 @@ library;
 
 import 'package:auth/auth.dart';
 import 'package:chassis/chassis.dart';
-import 'package:app/features/orders/orders.dart';
 ```
 
 ```dart

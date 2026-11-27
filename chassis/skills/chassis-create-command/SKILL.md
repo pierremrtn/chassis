@@ -27,14 +27,14 @@ The runtime contract is mechanical: the Mediator looks up handlers by the comman
 
 - **DO** declare the message as `final class <Verb><Resource>Command extends Command<TReturn>`. *The Mediator's runtime type lookup depends on the `extends` chain; `Command` is a base class, so `implements` does not compile in consuming packages and would break dispatch anyway.*
 - **DO** make the command immutable — declare its fields as `required final` named parameters in the primary-constructor header (`final class FooCommand({required final String userId}) extends Command<void>`). *Commands are data carriers with structural equality; mutability after construction breaks identity, caching, and log/replay safety. `Command` has no const constructor, so subclasses cannot be `const` either.*
-- **DO** override `params` with **every field that affects the operation** (`{'userId': userId}`). *`params` is both the trace (`toString()` and `LoggingMiddleware` render `CreateOrderCommand{userId: u1}`) and the identity: same type + equal `params` = same operation. A field left out of `params` makes two different operations compare equal — broken caching and deduplication.* **Never include secrets — passwords, tokens, card numbers — in `params`.**
+- **DO** override `params` with **every field that affects the operation** (`{'userId': userId}`). *`params` is both the trace (`toString()` and `LoggingMiddleware` render `CreateOrderCommand{userId: u1}`) and the identity: same type + equal `params` = same operation. A field left out of `params` makes two different operations compare equal — broken caching and deduplication.* **Never include secrets — passwords, tokens, card numbers — in `params`.** The `chassis_message_params` lint enforces it: a message with fields must override `params`, and `params` must name every field — a deliberately omitted secret takes `// ignore: chassis_lint/chassis_message_params`.
 - **DO** name commands after business operations (`SubmitOrderCommand`, `UpdateUserEmailCommand`), not technical implementations (`DoUpdate`, `OrderProcessor`). *The command name is the application's discoverable capability surface: it is what ViewModels dispatch and what every log line shows.*
 - **DO** make the command self-contained — carry every parameter the handler needs, **scope ids included** (`stableId`, `userId`, `orderId`). *Handlers must not reach for external context the command did not declare; an ambient "current tenant / current user" injected into handlers or repositories hides the scope from the call site and from tests — pass it explicitly, even when every call in the app passes the same value.*
 - **CONSIDER** validating constructor inputs with `assert` or guard throws when constraints are known. *Catches invalid state at the call site before the handler runs.*
 - **DO** declare the handler as `class <CommandName>Handler implements CommandHandler<TCommand, TReturn>`. *The naming is mechanical: command name + `Handler` (`CreateOrderCommand` → `CreateOrderCommandHandler`). The `implements` keyword forces explicit method signatures.*
 - **DO** keep the handler stateless — no fields outside injected dependencies. *Stateless handlers are testable in isolation with no Flutter or Mediator setup.*
 - **DO** give the handler a primary constructor — the unnamed generative constructor — whose `final` parameters are its dependencies, and **PREFER named parameters** (`class CreateOrderCommandHandler({required final OrderRepository orderRepository}) implements ...`), especially with two or more dependencies. *`chassis_builder` instantiates handlers itself and passes each dependency back the way it is declared; named parameters keep call sites and tests unambiguous.* See `chassis-register-handler-with-codegen`.
-- **DO** annotate the handler with `@chassisHandler` so it is picked up by the code generator and registered in the generated mediator's constructor. *A concrete command reachable from the `@ChassisApp` graph with no handler is a **build error** — dispatching it could only throw at runtime, so the build fails instead. Annotate the message with `@unhandledMessage` to opt out while the handler is being written.*
+- **DO** annotate the handler with `@chassisHandler` so it is picked up by the code generator and registered in the generated mediator's constructor. *A concrete command with no handler is a **build error** — dispatching it could only throw at runtime, so the build fails instead. Annotate the message with `@unhandledMessage` to opt out while the handler is being written.*
 - **DO** depend on repository **interfaces** (e.g. `UserRepository`), never concrete implementations (`FirestoreUserRepository`). *The Dependency Rule keeps the Application layer independent of infrastructure choices.*
 - **DON'T** put business logic on the Command class itself. *The command is a DTO; logic lives in the handler.*
 - **DON'T** catch infrastructure exceptions inside the handler. *Repositories map infrastructure errors to domain exceptions; the handler propagates them.* See `chassis-handle-errors`.
@@ -49,8 +49,8 @@ The runtime contract is mechanical: the Mediator looks up handlers by the comman
 - [ ] **Step 4 — Write the handler.** `class <Name>CommandHandler(...) implements CommandHandler<<Name>Command, TReturn>`. Inject repositories and services as `final` primary-constructor parameters typed against their interfaces (prefer named). Implement `Future<TReturn> run(<Name>Command command)`.
 - [ ] **Step 5 — Document thrown exceptions** on the handler class with a `///` doc comment listing every domain exception `run()` may throw. *This is the contract consumers (ViewModels routing errors to state or events) read.*
 - [ ] **Step 6 — Annotate the handler.** Place `@chassisHandler` on the class so `chassis_builder` registers it.
-- [ ] **Step 7 — Co-locate the file.** Put the message and handler together: `application/<feature>/<command_name>_command.dart`, exported from the feature barrel so the composition root reaches it. One command-handler pair per file. See `chassis-organize-feature`.
-- [ ] **Step 8 — Regenerate the mediator.** Run `dart run build_runner build --delete-conflicting-outputs`. The build fails if a reachable concrete command has no handler — that is the point: missing wiring surfaces at build time, not at first dispatch. See `chassis-register-handler-with-codegen` for details, watch mode, and build errors.
+- [ ] **Step 7 — Co-locate the file.** Put the message and handler together: `application/<feature>/<command_name>_command.dart` (in a module package, also exported from the package barrel so the module library reaches it). One command-handler pair per file. See `chassis-organize-feature`.
+- [ ] **Step 8 — Regenerate the mediator.** Run `dart run build_runner build --delete-conflicting-outputs`. The build fails if a concrete command has no handler — that is the point: missing wiring surfaces at build time, not at first dispatch. See `chassis-register-handler-with-codegen` for details, watch mode, and build errors.
 - [ ] **Step 9 — Dispatch from a ViewModel** by passing the command object to the ViewModel's `run(...)` in a synchronous, expression-bodied method. Always cover the error path — provide `onState` or `onError`. See `chassis-create-view-model`.
 
 ## Examples
@@ -183,8 +183,10 @@ final class LoginCommand({
   required final String username,
   required final String password,
 }) extends Command<Session> {
-  // ✅ The password is deliberately absent from params.
+  // ✅ The password is deliberately absent from params — and the lint that
+  // checks params names every field is told so.
   @override
+  // ignore: chassis_lint/chassis_message_params
   Map<String, Object?> get params => {'username': username};
 }
 ```

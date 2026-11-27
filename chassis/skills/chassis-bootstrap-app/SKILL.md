@@ -1,6 +1,6 @@
 ---
 name: chassis-bootstrap-app
-description: Wire the composition root of a Chassis application — declare `lib/mediator.dart` with `@ChassisApp(mediatorName: 'AppMediator')` on the library directive plus the imports that make every handler reachable, run `dart run build_runner build` to generate the registration-only `AppMediator` constructor, then have `main()` construct the repositories and call `Chassis.initialize(AppMediator(...))` — wiring `LoggingMiddleware`, `CrashReportingMiddleware`, and in debug builds the telemetry recorder streaming to the chassis viewer — before `runApp`. Use when initializing a new Chassis project, adding a module to the app, onboarding a new repository that the generated `AppMediator` constructor must accept, or enabling telemetry.
+description: Wire the composition root of a Chassis application — declare `lib/mediator.dart` with `@ChassisApp(mediatorName: 'AppMediator')` on the library directive, run `dart run build_runner build` to generate the registration-only `AppMediator` constructor, then have `main()` construct the repositories and call `Chassis.initialize(AppMediator(...))` — wiring `LoggingMiddleware`, `CrashReportingMiddleware`, and in debug builds the telemetry recorder streaming to the chassis viewer — before `runApp`. Use when initializing a new Chassis project, adding a module to the app, onboarding a new repository that the generated `AppMediator` constructor must accept, or enabling telemetry.
 ---
 # Bootstrapping a Chassis Application
 
@@ -20,10 +20,10 @@ A Chassis application is wired bottom-up at startup: repositories construct firs
 
 The composition root splits into two files with distinct jobs:
 
-- **`lib/mediator.dart`** carries the `@ChassisApp(mediatorName: 'AppMediator')` annotation on its library directive and the imports that make every handler reachable from the generator's import-graph walk. The generator emits the mediator in the adjacent `mediator.chassis.dart`.
+- **`lib/mediator.dart`** carries the `@ChassisApp(mediatorName: 'AppMediator')` annotation on its library directive and re-exports the generated mediator. It imports no handler: the generator scans every library under the package's `lib/`. The generator emits the mediator in the adjacent `mediator.chassis.dart`.
 - **`lib/main.dart`** constructs the repository implementations, passes them to the generated `AppMediator` constructor, installs the result with `Chassis.initialize`, and calls `runApp`. There is no app-level global mediator variable.
 
-The generated `AppMediator` is a **registration-only constructor**: its single member is a constructor that takes every deduplicated handler dependency as a required named parameter and registers all handlers. It exposes no per-message methods — dispatch always goes through the `run`/`read`/`watch` it inherits from `Mediator`. Adding a handler that depends on a new repository makes the constructor require that repository, a compile error until the composition root provides it — the constructor is the application's dependency manifest. And a concrete Command or Query reachable from the `@ChassisApp` graph with no handler **fails the build**, so "does a handler exist?" is proven before the app ever runs. See `chassis-register-handler-with-codegen` for the handler-side workflow.
+The generated `AppMediator` is a **registration-only constructor**: its single member is a constructor that takes every deduplicated handler dependency as a required named parameter and registers all handlers. It exposes no per-message methods — dispatch always goes through the `run`/`read`/`watch` it inherits from `Mediator`. Adding a handler that depends on a new repository makes the constructor require that repository, a compile error until the composition root provides it — the constructor is the application's dependency manifest. And a concrete Command or Query declared anywhere in the app with no handler **fails the build**, so "does a handler exist?" is proven before the app ever runs. See `chassis-register-handler-with-codegen` for the handler-side workflow.
 
 No `build.yaml` is needed: `chassis_builder` applies automatically to any package that lists it as a dev dependency (`auto_apply: dependents`).
 
@@ -51,7 +51,7 @@ Each layer depends only on the layer below, through an interface — and the Vie
 
 ## The Composition Root: `lib/mediator.dart`
 
-The composition root is a dedicated library whose library directive is annotated with `@ChassisApp(...)`. The file has exactly two jobs: carry the annotation, and hold the imports that make every handler reachable. The generator emits the concrete mediator in `mediator.chassis.dart`, next to the annotated file:
+The composition root is a dedicated library whose library directive is annotated with `@ChassisApp(...)`. The file has exactly two jobs: carry the annotation, and re-export the generated mediator. The generator emits the concrete mediator in `mediator.chassis.dart`, next to the annotated file:
 
 ```dart
 // lib/mediator.dart — the composition root
@@ -60,17 +60,15 @@ library;
 
 import 'package:chassis/chassis.dart';
 
-// These imports make the handlers reachable from the generator's walk.
-import 'package:my_app/features/todos/application/application.dart';
-
+// No handler import: every library under lib/ is scanned.
 export 'mediator.chassis.dart';
 ```
 
 Three properties of the generated class matter at the composition root:
 
-1. **The constructor requires every handler dependency** as a required named parameter (deduplicated across handlers). The parameter name is the dependency's type name, decapitalized — `TodoRepository` becomes `todoRepository:`. The constructor body instantiates and registers each handler; there are no other members.
+1. **The constructor requires every handler dependency** as a required named parameter (deduplicated across handlers). The parameter name is the dependency's type name, decapitalized — `TodoRepository` becomes `todoRepository:` — except for a `dart:core` dependency, which keeps the handler's own parameter name (`String apiKey` becomes `apiKey:`). The constructor body instantiates and registers each handler; there are no other members.
 2. **Dispatch goes through the inherited `run` / `read` / `watch`**, so middlewares always apply. `..addMiddleware(LoggingMiddleware())` observes every dispatch of the app.
-3. **Handler discovery follows the import graph, within the app's own package.** Only `@chassisHandler` classes reachable from the annotated library are registered; the walk never crosses a package boundary, so handlers in shared packages enter through `@ChassisApp(modules: [AuthModule])` — see `chassis-organize-feature` for the module story. A reachable concrete Command/Query with no handler fails the build (opt out per message with `@unhandledMessage`) — see `chassis-register-handler-with-codegen`.
+3. **Handler discovery covers the app's own package.** Every `@chassisHandler` class under `lib/` is registered, whether or not this file imports it; discovery never crosses a package boundary, so handlers in shared packages enter through `@ChassisApp(modules: [AuthModule])` — see `chassis-organize-feature` for the module story. A concrete Command/Query with no handler fails the build (opt out per message with `@unhandledMessage`) — see `chassis-register-handler-with-codegen`.
 
 ## Installing the Mediator: `Chassis.initialize`
 
@@ -133,9 +131,9 @@ Commit `chassis_map.json` like generated code (`dart run build_runner build` reg
 
 ## Rules
 
-- **DO** declare the composition root in a dedicated `lib/mediator.dart`: `@ChassisApp(mediatorName: 'AppMediator')` on the library directive, the imports that make every handler reachable (a feature barrel keeps this to one line per feature), `modules: [...]` for shared packages, and `export 'mediator.chassis.dart';` so `main.dart` imports one file. *Handler discovery walks the import graph from the annotated library, within the app's own package.*
+- **DO** declare the composition root in a dedicated `lib/mediator.dart`: `@ChassisApp(mediatorName: 'AppMediator')` on the library directive, `modules: [...]` for shared packages, and `export 'mediator.chassis.dart';` so `main.dart` imports one file. *The generator scans every library under the package's `lib/`: no handler import is needed, and an annotated handler is registered wherever it lives.*
 - **DO** generate the mediator with `dart run build_runner build --delete-conflicting-outputs` after wiring changes. *The generated constructor is only as fresh as the last build.*
-- **DO** construct repository implementations in `main()` and install the mediator with `Chassis.initialize(AppMediator(...))` before `runApp`. *The constructor requires every dependency of every reachable handler; the parameter name is the dependency's type name, decapitalized. ViewModels resolve the installed mediator lazily at their first dispatch.*
+- **DO** construct repository implementations in `main()` and install the mediator with `Chassis.initialize(AppMediator(...))` before `runApp`. *The constructor requires every dependency of every handler; the parameter name is the dependency's type name, decapitalized (a `dart:core` dependency keeps the handler's own parameter name). ViewModels resolve the installed mediator lazily at their first dispatch.*
 - **DO** wire observability at the composition root with `..addMiddleware(LoggingMiddleware())` and `..addMiddleware(CrashReportingMiddleware(...))`. *The middleware chain is chassis's observability channel — there is deliberately no `BlocObserver`/`ProviderObserver` equivalent. Every dispatch crosses it; `CrashReportingMiddleware` reports each failure (fatal when it is a Dart `Error`, non-fatal otherwise) then rethrows.* See `chassis-handle-errors`.
 - **DO** declare `{super.mediator}` on every ViewModel constructor. *It stays null in production; tests pass a fake through it, which always wins over the global — no global setup, no teardown.*
 - **DO** use `ViewModelProvider<TViewModel>(create: (_) => TViewModel(), child: ...)` (or `ViewModelProvider.withEventListener` for event-driven screens) at each route or screen boundary. *The provider owns the ViewModel's lifecycle, and `create` takes no wiring — ViewModels resolve the mediator themselves.*
@@ -144,18 +142,18 @@ Commit `chassis_map.json` like generated code (`dart run build_runner build` reg
 - **DON'T** write a `build.yaml` for the mediator generator. *`chassis_builder` applies automatically to any package that depends on it as a dev dependency; a stale `build.yaml` referencing pre-1.0 builders breaks the build. The one `build.yaml` entry a Chassis app has is the opt-in `chassis_builder:chassis_map` builder (see "Telemetry in Debug").*
 - **DO** wire telemetry at the composition root — `TelemetryRecorder` with `MemorySink()` and, behind `kDebugMode`, `LiveSink.localhost()` — through `Chassis.initialize(..., telemetry: recorder)`, and enable the `chassis_map` builder. *The trace is what the viewer renders and what `chassis-debug-live` reads; without it a runtime bug is reconstructed from prints.*
 - **DON'T** store the mediator in a global variable. *`Chassis.initialize` already provides the single installation point; a global invites backward imports of `main.dart` and raw dispatch that bypasses the ViewModel pipeline.*
-- **DON'T** instantiate handlers manually and call `mediator.registerCommandHandler(...)` alongside the generated `AppMediator`. *The generated constructor already registers every reachable handler; a duplicate registration throws `DuplicateHandlerError` at startup — always, not only in debug builds.*
+- **DON'T** instantiate handlers manually and call `mediator.registerCommandHandler(...)` alongside the generated `AppMediator`. *The generated constructor already registers every handler; a duplicate registration throws `DuplicateHandlerError` at startup — always, not only in debug builds.*
 - **DON'T** call `Chassis.initialize` in tests. *Pass the fake through the ViewModel constructor instead; it always wins over the global. (`Chassis.reset` exists for restoring a clean state, but a suite that needs it usually should have used the constructor seam.)*
 - **DON'T** construct the `AppMediator` inside a widget's `build()` or in a `ViewModelProvider.create:` callback. *The mediator is application-scoped, not screen-scoped — building it per route would re-register handlers, re-instantiate repositories that hold caches or stream controllers, and silently break shared state.*
 
 ## Workflow
 
-- [ ] **Step 1 — Add dependencies** to `pubspec.yaml`: `chassis: ^1.0.0`, `chassis_flutter: ^1.0.0` (which re-exports `provider`), and `chassis_telemetry` (the recorder ships in the app) in `dependencies`; `chassis_builder: ^1.0.0`, `build_runner: ^2.15.0`, and `chassis_devtools` (the live sink, wired behind `kDebugMode`) in `dev_dependencies`. The only `build.yaml` entry enables `chassis_builder:chassis_map`.
+- [ ] **Step 1 — Add dependencies** to `pubspec.yaml`: `chassis: ^1.0.0`, `chassis_flutter: ^1.0.0` (which re-exports the part of `provider` its API uses — `context.read`/`select`/`watch`, `Consumer`, `Selector`, `Provider`), and `chassis_telemetry` (the recorder ships in the app) in `dependencies`; `chassis_builder: ^1.0.0`, `build_runner: ^2.15.0`, and `chassis_devtools` (the live sink, wired behind `kDebugMode`) in `dev_dependencies`. The only `build.yaml` entry enables `chassis_builder:chassis_map`.
 - [ ] **Step 2 — Define repository interfaces** in `lib/<feature>/domain/<resource>_repository.dart`. Handlers depend on these interface types, so the generated constructor will require them.
 - [ ] **Step 3 — Implement the repositories** under `lib/<feature>/infrastructure/<provider>_<resource>_repository.dart`. This is where infrastructure exception mapping lives — see `chassis-handle-errors`.
 - [ ] **Step 4 — Author handlers and ViewModels** following `chassis-create-command`, `chassis-create-read-query`, `chassis-create-watch-query`, and `chassis-create-view-model`. Annotate handlers with `@chassisHandler`; give ViewModels `{super.mediator}`.
-- [ ] **Step 5 — Declare the composition root.** `lib/mediator.dart` with `@ChassisApp(mediatorName: 'AppMediator')` (plus `modules: [...]` if the app composes shared packages) on the library directive, importing the application layer, exporting `mediator.chassis.dart`.
-- [ ] **Step 6 — Generate `AppMediator`** by running `dart run build_runner build --delete-conflicting-outputs`. The output is `mediator.chassis.dart`, next to the annotated file. A reachable message without a handler fails this build — the error lists every orphan and its fixes.
+- [ ] **Step 5 — Declare the composition root.** `lib/mediator.dart` with `@ChassisApp(mediatorName: 'AppMediator')` (plus `modules: [...]` if the app composes shared packages) on the library directive, exporting `mediator.chassis.dart` — no handler import is needed.
+- [ ] **Step 6 — Generate `AppMediator`** by running `dart run build_runner build --delete-conflicting-outputs`. The output is `mediator.chassis.dart`, next to the annotated file. A message without a handler fails this build — the error lists every orphan and its fixes.
 - [ ] **Step 7 — Write `main()`.** Construct each repository, pass them to `AppMediator(...)` as named arguments, cascade `..addMiddleware(LoggingMiddleware())` (plus `CrashReportingMiddleware` — see `chassis-handle-errors`), and hand the result to `Chassis.initialize(..., telemetry: recorder)` before `runApp` — the recorder built as in "Telemetry in Debug".
 - [ ] **Step 8 — Compose the root widget tree.** `runApp(MaterialApp(home: ViewModelProvider<TViewModel>(create: (_) => TViewModel(), child: ...)))`. Use `ViewModelProvider.withEventListener` when the screen handles events. See `chassis-consume-view-model` and `chassis-handle-view-model-events`.
 
@@ -188,8 +186,6 @@ dev_dependencies:
 library;
 
 import 'package:chassis/chassis.dart';
-
-import 'package:my_app/features/todos/application/application.dart';
 
 export 'mediator.chassis.dart';
 ```

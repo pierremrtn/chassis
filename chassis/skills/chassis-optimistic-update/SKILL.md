@@ -32,11 +32,11 @@ As everywhere in Chassis (see `chassis-create-view-model`), ViewModels are messa
 
 - At dispatch, the optimistic value is emitted **verbatim through `onState`**, *instead of* a loading state. The field takes the expected value immediately.
 - `onSuccess`, `onError`, and the result transition of `onState` fire **only for the real result**, once the backend answers.
-- **On failure, the emitted `AsyncError.previous` is the last confirmed data** on the key — the latest `AsyncData` actually completed by a run on that `key`, or the data carried by `current:` at dispatch — **never the optimistic value**. Rendering `previous` on error (normal soft-error rendering, see `chassis-render-async-state`) rolls the UI back automatically. The confirmed record is refreshed by every run completing on the key, so the rollback always targets the freshest confirmed truth, not the call-time snapshot.
+- **On failure, the emitted `AsyncError.previous` is the last confirmed data** — the data carried by `current:` at dispatch — **never the optimistic value**. Rendering `previous` on error (normal soft-error rendering, see `chassis-render-async-state`) rolls the UI back automatically. While runs are pending on a `key`, a later run's `current:` may already hold an earlier run's optimistic value, so the framework keeps a confirmed record for the key — seeded by the first optimistic dispatch, refreshed by every run completing meanwhile — and rolls back to it. The record is dropped once the key is idle: a later failure rolls back to its own `current:`, never to an old result.
 - `optimistic:` requires `onState` (asserted in debug builds) — the optimistic value is emitted through `onState` only.
 - It is typed `AsyncData<R>?`, not `R?`: for a nullable `R`, `optimistic: AsyncData(null)` ("optimistically cleared") stays distinct from omitting the parameter.
 
-Pair the dispatch with `RunPolicy.droppable()` so a double-tap cannot dispatch the mutation twice, and pass `current:` so the rollback target is seeded even before any run has completed on the key.
+Pair the dispatch with `RunPolicy.droppable()` so a double-tap cannot dispatch the mutation twice, and pass `current:` — it is the confirmed data the rollback targets.
 
 ## Recipe B: Repository-Level Optimism (watched projections)
 
@@ -59,7 +59,8 @@ This recipe composes with the ref-counted shared stream from `docs/05_hard_cases
 ## Rules
 
 - **DO** use `optimistic: AsyncData(expected)` on `run` when the mutated value lives in a field the run itself owns. *The field takes the expected value at dispatch through `onState`; `onSuccess`/`onError` still report only the real result.*
-- **DO** pass `current: state.<field>` alongside `optimistic:`. *It seeds the confirmed record the rollback targets when no run has completed on the key yet.*
+- **DO** pass `current: state.<field>` alongside `optimistic:`. *It is the confirmed data the rollback targets; without it a failed optimistic run has nothing to roll back to.*
+- **DO** give each entity its own key when optimistic runs on different entities can overlap (`key: (SetFavoriteCommand, articleId)`). *Runs pending on one key share one confirmed record: under the default key, a failed toggle on one article would roll back to another's data. The `chassis_optimistic_key` lint flags an optimistic run on a parameterized message that keeps the default key without being droppable.*
 - **DO** cover the error path of every optimistic dispatch with `onState` (and usually `onError` for the user-facing event). *The `AsyncError` transition is the rollback — without it the UI keeps rendering a value the backend refused.*
 - **DO** pair optimistic mutations with `RunPolicy.droppable()` (default key = the command's class; use a per-entity key like `key: (SetFavoriteCommand, articleId)` for per-item guards). *A double-tap must resolve with the in-flight result, not dispatch twice.*
 - **DO** apply optimism in the repository when the mutated data is a projection fed by a `WatchQuery`. *`watch()` has no `optimistic:` parameter — the stream's next emission would overwrite it; patch the cache, emit, then call the backend.*

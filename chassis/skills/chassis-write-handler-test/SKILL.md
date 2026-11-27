@@ -427,7 +427,7 @@ test('CreateOrderCommand routes to its handler', () async {
 });
 ```
 
-The integration test catches wiring drift (stale `build_runner` output, hand-registered handlers diverging from the generated constructor) that handler-level tests miss. Most wiring mistakes never get this far: a message reachable from the `@ChassisApp` graph with no handler is a *build* error (see `chassis-register-handler-with-codegen`). At runtime, dispatching an unregistered type throws `HandlerNotRegisteredError` — a Dart `Error`, a wiring bug to fix, never a case to catch.
+The integration test catches wiring drift (stale `build_runner` output, hand-registered handlers diverging from the generated constructor) that handler-level tests miss. Most wiring mistakes never get this far: a message with no handler is a *build* error (see `chassis-register-handler-with-codegen`). At runtime, dispatching an unregistered type throws `HandlerNotRegisteredError` — a Dart `Error`, a wiring bug to fix, never a case to catch.
 
 ### Anti-pattern: instantiating through Mediator for a handler unit test
 
