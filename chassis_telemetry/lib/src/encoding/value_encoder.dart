@@ -38,8 +38,10 @@ const Set<String> defaultRedactedKeys = {
 ///   "previous": ...}`;
 /// - [Command] / [Query] → `{"$type": "LogMealCommand", ...params}`;
 /// - `Iterable` → JSON array (a trailing `{"$truncated": "items", "omitted":
-///   n}` marker when capped); `Map` → `{"$type": "Map", ...entries}` for
-///   string keys, `{"$type": "Map", "$entries": [[k, v], ...]}` otherwise;
+///   n}` marker when capped, with `omitted` only for lists and sets whose
+///   length does not require traversing the iterable);
+/// - `Map` → `{"$type": "Map", ...entries}` for string keys,
+///   `{"$type": "Map", "$entries": [[k, v], ...]}` otherwise;
 /// - an object exposing `toJson()` → its map spread under `"$type"` (or
 ///   `{"$type", "$value"}` when `toJson` returns a non-map);
 /// - anything else → `{"$type": runtimeType, "$repr": toString()}`.
@@ -177,7 +179,10 @@ class const ValueEncoder({
           if (count++ >= maxItems) {
             out.add({
               r'$truncated': 'items',
-              'omitted': value.length - maxItems,
+              // A lazy iterable's length can traverse it again or never
+              // terminate. Only eager collections have a known count.
+              if (value is List<Object?> || value is Set<Object?>)
+                'omitted': value.length - maxItems,
             });
             break;
           }

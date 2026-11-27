@@ -6,6 +6,8 @@
   package. Existing public imports continue to re-export the same APIs.
 - Add optional `staticMap` session metadata to `TelemetryRecorder` and
   `TraceHeader`; preserve it in both trace formats and use it in query graphs.
+- Bound traversal of lazy iterables by `maxItems` plus one lookahead;
+  omit the truncation count when determining it would require traversal.
 
 ## 0.1.0
 

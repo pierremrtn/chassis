@@ -186,6 +186,43 @@ void main() {
         2,
         {r'$truncated': 'items', 'omitted': 3},
       ]);
+      expect(small.encode({1, 2, 3, 4, 5}), [
+        1,
+        2,
+        {r'$truncated': 'items', 'omitted': 3},
+      ]);
+    });
+
+    test('lazy iterables stop at the cap without traversing their length', () {
+      var visited = 0;
+      Iterable<int> values() sync* {
+        for (var i = 0; i < 10000; i++) {
+          visited++;
+          yield i;
+        }
+      }
+
+      expect(const ValueEncoder(maxItems: 2).encode(values()), [
+        0,
+        1,
+        {r'$truncated': 'items'},
+      ]);
+      expect(
+        visited,
+        3,
+        reason: 'only one lookahead is needed to detect truncation',
+      );
+    });
+
+    test('a zero cap only probes the first item of a lazy iterable', () {
+      Iterable<int> values() sync* {
+        yield 1;
+        throw StateError('the rest must not be traversed');
+      }
+
+      expect(const ValueEncoder(maxItems: 0).encode(values()), [
+        {r'$truncated': 'items'},
+      ]);
     });
 
     test('string-keyed maps spread their entries under \$type Map', () {
