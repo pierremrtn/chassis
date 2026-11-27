@@ -2,7 +2,7 @@
 
 A hand-wired mediator — a class that instantiates every handler and registers it with its dependencies — is pure plumbing: it contains no decisions, only transcription. As an application grows, transcription is where wiring mistakes accumulate: a handler written but never registered, a dependency threaded to the wrong handler, two teams registering handlers for the same message type. That is why the [Quick Start](00_quick_start.md) already lets the generator produce this file; this guide explains everything behind it.
 
-`chassis_builder` generates exactly one thing: the application's concrete mediator — a class whose *only* member is a constructor that takes every handler dependency as a required named parameter and registers every handler. No per-message methods, no interfaces, nothing else. Three annotations drive it: `@chassisHandler` marks a handler for wiring, `@ChassisApp` marks the composition root the generator walks, and `@chassisModule` extends that walk across package boundaries. Around this single generated class, the builder enforces the framework's flagship guarantee: a reachable message without a handler is a **build error**, not a runtime surprise. This section explains each annotation, the discovery model, and every guarantee the generator enforces.
+`chassis_builder` generates exactly one thing: the application's concrete mediator — a class whose *only* member is a constructor that takes every handler dependency as a required named parameter and registers every handler. No per-message methods, no interfaces, nothing else. Three annotations drive it: `@chassisHandler` marks a handler for wiring, `@ChassisApp` marks the composition root whose package the generator scans, and `@chassisModule` extends that discovery across package boundaries. Around this single generated class, the builder enforces the framework's flagship guarantee: a message without a handler is a **build error**, not a runtime surprise. This section explains each annotation, the discovery model, and every guarantee the generator enforces.
 
 ## Setup
 
@@ -72,7 +72,7 @@ Nothing in the generated API derives from the handler's name: generated identity
 
 ## The App Mediator: @ChassisApp
 
-`@ChassisApp` marks the composition root of an application. Place it on the library directive — the `library;` line at the top of the file — of a dedicated `lib/mediator.dart` whose two jobs are carrying the annotation and holding the imports that make every handler reachable:
+`@ChassisApp` marks the composition root of an application. Place it on the library directive — the `library;` line at the top of the file — of a dedicated `lib/mediator.dart` whose two jobs are carrying the annotation and re-exporting the generated mediator:
 
 ```dart
 // lib/mediator.dart — the composition root
@@ -82,16 +82,14 @@ library;
 import 'package:chassis/chassis.dart';
 
 // The auth feature lives in its own package: its handlers are contributed
-// by the AuthModule declaration above, not by this import.
+// by the AuthModule declaration above — this import only names the class.
 import 'package:auth/auth.dart';
 
-// These imports make the app's own handlers reachable from the walk.
-import 'package:app/config/application/application.dart';
-
+// The app's own handlers need no import: every library under lib/ is scanned.
 export 'mediator.chassis.dart';
 ```
 
-Discovery is an import-graph walk. Starting from the annotated library, the generator traverses every library of the app's *own package* through its imports and exports, collecting each `@chassisHandler` class it finds. Directly imported foreign libraries are scanned through their export closure only — their public API, which is everything the app's code can name — and that scan collects *messages* (for the completeness check below), never handlers: **the walk never registers handlers across a package boundary**. Handlers living in another package are contributed exclusively by listing that package's module class in `modules:` (see [Modules](#modules-cross-package-handler-discovery)); a single-package application needs no modules at all.
+Discovery covers the whole package. The generator scans every library under `lib/` of the annotated library's *own package* — generated files (`*.chassis.dart`, `*.g.dart`, `*.freezed.dart`) aside — and collects each `@chassisHandler` class it finds, whether or not `lib/mediator.dart` imports it: annotating a handler is all it takes to register it. The foreign libraries those libraries import are scanned through their export closure only — their public API, which is everything the app's code can name — and that scan collects *messages* (for the completeness check below), never handlers: **discovery never registers handlers across a package boundary**. Handlers living in another package are contributed exclusively by listing that package's module class in `modules:` (see [Modules](#modules-cross-package-handler-discovery)); a single-package application needs no modules at all.
 
 From the collected handlers, the generator emits the concrete mediator in `mediator.chassis.dart` — one class, containing nothing but a registration constructor:
 
@@ -123,7 +121,7 @@ class AppMediator extends _i1.Mediator {
 
 Three properties of this generated class carry the architectural weight:
 
-**The constructor is the dependency manifest.** Every distinct dependency across all handlers appears once as a required named parameter, deduplicated by resolved type — here four handlers share two dependencies. Add a handler that needs a new repository, rebuild, and the constructor gains a parameter: the composition root stops compiling until you provide it. Wiring mistakes surface at compile time, not at runtime.
+**The constructor is the dependency manifest.** Every distinct dependency across all handlers appears once as a required named parameter, deduplicated by resolved type and named after it — here four handlers share two dependencies. A `dart:core` type says nothing about what a value is (two `String`s can be an API key and a base URL), so those dependencies are identified by type *and* parameter name, and exposed under the handler's own parameter name: two handlers declaring `String apiKey` share one `apiKey` parameter, while a `String baseUrl` gets its own. Whatever stays ambiguous is a [build error](#build-time-guarantees), never one value silently wired to two roles. Add a handler that needs a new repository, rebuild, and the constructor gains a parameter: the composition root stops compiling until you provide it. Wiring mistakes surface at compile time, not at runtime.
 
 **Registration is the entire generated API.** The class exposes no per-message methods and implements no interfaces. Dispatch goes through the `run`, `read`, and `watch` the class inherits from `Mediator` — so middleware always applies — and in application code even those calls are rare: ViewModels dispatch message objects through their own `run`/`read`/`watch`, without ever referencing `AppMediator` as a type (see [UI Integration](04_ui_integration.md)).
 
@@ -148,7 +146,7 @@ This is the only place in the application that names `AppMediator`. Everywhere e
 
 ## Missing Handlers Fail the Build
 
-Because ViewModels dispatch message objects directly, "does a handler exist for this message?" cannot be proven at any call site. So the builder proves it once, for the whole graph, at the declaration site: **every concrete `Command`, `ReadQuery`, or `WatchQuery` reachable from the `@ChassisApp` library — the app package's own import/export graph plus the export closure of directly imported foreign libraries, i.e. everything the app's code can name — must have a handler, or the build fails.** Without this check, dispatching an orphan message could only throw `HandlerNotRegisteredError` at runtime; chassis refuses to build it instead. This is the framework's flagship guarantee: *missing handler = build error*, moved from the call site to the declaration site.
+Because ViewModels dispatch message objects directly, "does a handler exist for this message?" cannot be proven at any call site. So the builder proves it once, for the whole application, at the declaration site: **every concrete `Command`, `ReadQuery`, or `WatchQuery` in the scope of the `@ChassisApp` library — every library under the app package's `lib/`, its modules, plus the export closure of the foreign libraries they import, i.e. everything the app's code can name — must have a handler, or the build fails.** A message that only a ViewModel imports is covered like any other: nothing depends on `lib/mediator.dart` importing it. Without this check, dispatching an orphan message could only throw `HandlerNotRegisteredError` at runtime; chassis refuses to build it instead. This is the framework's flagship guarantee: *missing handler = build error*, moved from the call site to the declaration site.
 
 The failure is a single error listing **every** orphan message with its declaring URI — one rebuild shows the full extent of the gap, not one message per rebuild — and names the three fixes:
 
@@ -171,7 +169,7 @@ An opted-out message compiles, and dispatching it surfaces as an `AsyncError` at
 
 ## Modules: Cross-Package Handler Discovery
 
-Larger organizations split features into packages: an `auth` package, a `billing` package, each with its own commands, queries, and handlers, reused by several applications. The generator's import-graph walk never crosses package boundaries on its own — that is what modules are for, and it is *all* they are for: **a module is a cross-package handler discovery marker, nothing more**.
+Larger organizations split features into packages: an `auth` package, a `billing` package, each with its own commands, queries, and handlers, reused by several applications. A build step can only list the files of the package it is building, so the generator's discovery never crosses package boundaries on its own — that is what modules are for, and it is *all* they are for: **a module is a cross-package handler discovery marker, nothing more**.
 
 A module is declared by annotating a class in the shared package, conventionally in the package barrel so that every handler is reachable from its imports and exports:
 
@@ -185,19 +183,19 @@ export 'src/handlers.dart';
 final class AuthModule {}
 ```
 
-`@chassisModule` generates no output file. Its single role: when an application lists the class in `@ChassisApp(modules: [AuthModule])`, the app-side generator resolves it and walks the import graph of the library that declares it, scoped to the module's package, registering every `@chassisHandler` it finds on the app's mediator. Module libraries are still validated at their own build time — handler shape, one handler per message, at least one reachable handler — so wiring mistakes fail early, in the module's package, not in every app that composes it.
+`@chassisModule` generates no output file. Its single role: when an application lists the class in `@ChassisApp(modules: [AuthModule])`, the app-side generator resolves it and walks the import graph of the library that declares it, scoped to the module's package, registering every `@chassisHandler` it finds on the app's mediator. Module libraries are still validated at their own build time — handler shape, one handler per message, at least one reachable handler, and no `@chassisHandler` of the package left unreached by its module libraries — so wiring mistakes fail early, in the module's package, not in every app that composes it.
 
 There is no generated module interface, because none is needed: the module's *message types are its contract*. A shared package exports its commands and queries; presentation code in any package — including ViewModels shipped by the module itself — dispatches those messages directly and depends on nothing else. The application's side of the contract is the repository interfaces the module's handlers depend on: the app supplies the implementations through the generated constructor (`authRepository:` in the example above), which is how one `auth` package runs against Firebase in one app and a REST backend in another.
 
 One consequence of registration-by-instantiation is part of the module contract: the app's generated mediator instantiates the module's handlers directly, importing the libraries that declare them — including libraries under the module's `lib/src/` (the generated file carries an `ignore_for_file: implementation_imports` for this reason). Handler classes must therefore be public, and the files declaring them must remain importable: moving or renaming them inside `src/` is a breaking change for composing apps (it invalidates their generated code until they re-run `build_runner`), even though no hand-written code references those files.
 
-Finally, the generator guards the boundary it enforces: if the walk encounters an `@chassisHandler` class in a package that is neither the app's nor a declared module's, it emits a **warning** naming the handler, its package, and the fix — add that package's `@chassisModule` class to `@ChassisApp(modules: [...])` — because that handler will *not* be registered. (If the foreign package's messages are reachable, the missing-handler build error catches the gap as well; the warning diagnoses it precisely.)
+Finally, the generator guards the boundary it enforces: if discovery encounters an `@chassisHandler` class in a package that is neither the app's nor a declared module's, it emits a **warning** naming the handler, its package, and the fix — add that package's `@chassisModule` class to `@ChassisApp(modules: [...])` — because that handler will *not* be registered. (If the foreign package's messages are reachable, the missing-handler build error catches the gap as well; the warning diagnoses it precisely.)
 
 ## Build-Time Guarantees
 
 The generator treats every wiring ambiguity as a build failure with an actionable message — it never emits a partial mediator. The build fails when:
 
-- A concrete message reachable from the app graph has no handler and no `@unhandledMessage` opt-out — the flagship check, [detailed above](#missing-handlers-fail-the-build).
+- A concrete message in the app's scope has no handler and no `@unhandledMessage` opt-out — the flagship check, [detailed above](#missing-handlers-fail-the-build).
 - Two handlers — across the app and all its modules — handle the same command or query type. Each message type must have exactly one handler; the error names both handler classes.
 - A `@chassisHandler` class implements two operation interfaces (e.g. `CommandHandler` *and* `ReadHandler`). One handler class handles exactly one operation — split it into two handler classes.
 - A `@chassisHandler` class implements none of `CommandHandler`, `ReadHandler`, or `WatchHandler`.
@@ -205,20 +203,23 @@ The generator treats every wiring ambiguity as a build failure with an actionabl
 - A handler constructor parameter has a private type, including nested in type arguments (`List<_Config>`): the generated mediator declares that dependency as a constructor parameter in another library, where a private type cannot be referenced. Make the type public or wrap it in a public class.
 - A handler constructor parameter has a function or record type, which generated code cannot reliably reference. Wrap it in a class.
 - A handler constructor parameter is typed as the `Mediator`, a subclass, or anything from a generated `.chassis.dart` library. Handlers must not dispatch commands or queries — model the flow as one command whose handler composes the repositories it needs, and share logic between handlers through an injected service. See the [coding rules](coding_rules.md#dont-dispatch-commands-or-queries-from-handlers-or-middleware).
+- A handler constructor takes the same type twice (`Database primary, Database replica`): the generated mediator provides one instance per type, so both would receive the same object. Give each role its own type. (`dart:core` types are exempt — they are told apart by parameter name.)
+- Two handlers declare a `dart:core` dependency under the same parameter name with different types (`int timeout` in one, `Duration timeout` in the other). Those dependencies are matched by name across handlers — one name, one value — so rename one of the parameters, or wrap the values in dedicated types.
 - A handled message class is generic — dispatch is keyed by the message's exact runtime type, which type arguments would make ambiguous. Declare one concrete message class per operation.
 - A `@chassisModule` library has no reachable `@chassisHandler` — usually a sign the module class was not declared in the package barrel.
+- A `@chassisHandler` of a module's package is reached by no `@chassisModule` library of that package. Raised at the module's own build: an app composing the module follows the module library's imports and exports, so that handler would never be registered. Import or export its library from the barrel.
 - `@ChassisApp(modules: [...])` lists a class that is not annotated with `@chassisModule`.
 - `@ChassisApp` is placed on a class instead of the library directive.
-- `@ChassisApp` finds no handler at all — nothing reachable in the app package and no modules declared.
+- `@ChassisApp` finds no handler at all — none declared under the app package's `lib/` and no modules declared.
 
 One diagnostic is a warning rather than an error: a reachable `@chassisHandler` in a package that is neither the app's nor a declared module's (see [Modules](#modules-cross-package-handler-discovery)).
 
 These build-time checks are the front line; the `Mediator` itself keeps equivalent runtime protections for manually wired handlers: registering two handlers for one type throws `DuplicateHandlerError`, and dispatching a message with no handler throws `HandlerNotRegisteredError`. Both extend the sealed `ChassisError` — Dart `Error`s, not `Exception`s: wiring bugs to fix, never conditions to catch — see [Error Management](error_management.md).
 
-If the generator seems to produce nothing, check that the annotation is spelled exactly (`@chassisHandler`, `@chassisModule`, `@ChassisApp`), that `@ChassisApp` sits on the library directive, and that the handlers are reachable from the annotated library's imports within the same package.
+If the generator seems to produce nothing, check that the annotation is spelled exactly (`@chassisHandler`, `@chassisModule`, `@ChassisApp`), that `@ChassisApp` sits on the library directive, and that the handlers live under `lib/` of the same package — or, for another package, that its `@chassisModule` class is listed in `modules:`.
 
 ## Summary
 
-Code generation removes the transcription layer between your handlers and your mediator. `@chassisHandler` marks hand-written handlers; `@ChassisApp` on `lib/mediator.dart` walks the app's import graph and emits one class — a registration-only mediator whose constructor is the dependency manifest of the application, deduplicated across handlers; `@chassisModule` extends the walk across package boundaries and generates nothing. There are no per-message methods and no generated interfaces: message types are the contract, dispatch goes through the inherited `run`/`read`/`watch`, and middleware always applies. Above all, the builder proves at the declaration site that every reachable message has a handler — wiring mistakes are build errors with actionable messages, never runtime surprises.
+Code generation removes the transcription layer between your handlers and your mediator. `@chassisHandler` marks hand-written handlers; `@ChassisApp` on `lib/mediator.dart` scans every library of the app's package and emits one class — a registration-only mediator whose constructor is the dependency manifest of the application, deduplicated across handlers; `@chassisModule` extends discovery across package boundaries and generates nothing. There are no per-message methods and no generated interfaces: message types are the contract, dispatch goes through the inherited `run`/`read`/`watch`, and middleware always applies. Above all, the builder proves at the declaration site that every message the app can name has a handler — wiring mistakes are build errors with actionable messages, never runtime surprises.
 
 With the wiring automated, the next section focuses on connecting this architecture to Flutter's widget tree through ViewModels and reactive widgets in [UI Integration](04_ui_integration.md).

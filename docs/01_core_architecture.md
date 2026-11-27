@@ -270,7 +270,7 @@ class AppMediator extends Mediator {
 
 Discoverability therefore lives where the operations are declared, not on a generated class: your application's capabilities are the catalog of Command and Query classes in its `application/` folders. To understand what a feature can do, examine its message types. This differs fundamentally from traditional architectures where capabilities are scattered across controller methods with no central catalog — and it holds across packages, too: a shared feature package's message types *are* its contract, and `@chassisModule` exists solely so the generator can discover that package's handlers (see [Code Generation](03_code_generation.md#modules-cross-package-handler-discovery); single-package apps never need modules).
 
-What backs the catalog is a build-time guarantee: every concrete message reachable from the composition root must have a handler, or the build fails listing the orphans. "Does a handler exist for this message?" is proven at the declaration site, once for the whole application — see [Code Generation](03_code_generation.md#missing-handlers-fail-the-build).
+What backs the catalog is a build-time guarantee: every concrete message of the application must have a handler, or the build fails listing the orphans. "Does a handler exist for this message?" is proven at the declaration site, once for the whole application — see [Code Generation](03_code_generation.md#missing-handlers-fail-the-build).
 
 A developer can look at the list of Command and Query classes to understand exactly what the application does, without diving into implementation details. This "code as documentation" quality improves maintainability as teams scale and new developers join projects.
 

@@ -4,6 +4,12 @@ This document formalizes the implementation rules embedded in the Chassis framew
 
 ---
 
+Many of these rules are checked automatically by **chassis_lint**. See
+[Linting](09_linting.md) for installation, configuration, and CI usage; the
+[package catalog](https://github.com/pierremrtn/chassis/tree/main/chassis_lint#the-catalog)
+identifies the twenty-three implemented diagnostics. For runtime investigation,
+use [telemetry](07_telemetry.md) and the [agent debugging workflow](08_agent_debugging.md).
+
 ## Architecture & Layering
 
 ### DO organize code into four distinct layers: Presentation, Application, Domain, and Infrastructure
@@ -197,13 +203,14 @@ final class UpdateUserEmailCommand extends Command<void> {
 }
 ```
 
-### CONSIDER overriding `params` on messages to make traces readable
+### DO override `params` on every message that carries fields
 
-Commands and Queries expose a `Map<String, Object?> get params` getter (empty by default) used by `toString()` and by `LoggingMiddleware`. Overriding it makes a trace read `UpdateUserEmailCommand{userId: u1}` instead of a bare type name, which pays off the first time you debug a production log.
+Commands and Queries expose a `Map<String, Object?> get params` getter (empty by default) used by `toString()` and by `LoggingMiddleware`. Overriding it makes a trace read `UpdateUserEmailCommand{userId: u1, newEmail: new@example.com}` instead of a bare type name, which pays off the first time you debug a production log.
 
-`params` is also the message's *identity*: two messages of the same type with equal `params` are the same operation — the contract that caching or deduplication middlewares (and mock-based tests) rely on. A field that affects the operation but is left out of `params` breaks that contract.
+`params` is also the message's *identity*: two messages of the same type with equal `params` are the same operation — the contract that caching or deduplication middlewares (and `TestMediator` assertions) rely on. A field left out of `params` breaks that contract, and a message that never overrides it compares equal to every other instance of its class. The `chassis_message_params` lint enforces both: a message with fields must override `params`, and `params` must name every field.
 
 ```dart
+// ✅ Correct: params names every field
 final class UpdateUserEmailCommand extends Command<void> {
   UpdateUserEmailCommand({required this.userId, required this.newEmail});
 
@@ -211,13 +218,22 @@ final class UpdateUserEmailCommand extends Command<void> {
   final String newEmail;
 
   @override
-  Map<String, Object?> get params => {'userId': userId};
+  Map<String, Object?> get params => {'userId': userId, 'newEmail': newEmail};
+}
+
+// ❌ Incorrect: no params — every instance compares equal, whatever it
+// carries, and logs as a bare type name
+final class UpdateUserEmailCommand extends Command<void> {
+  UpdateUserEmailCommand({required this.userId, required this.newEmail});
+
+  final String userId;
+  final String newEmail;
 }
 ```
 
 ### DON'T include secrets in `params`
 
-`params` flows into logs, traces, and any `ChassisLogSink` you plug into `LoggingMiddleware`. Passwords, tokens, and other credentials must never appear there — expose only the fields that are safe to persist in telemetry. A `LoginCommand` would expose its `username` but never its `password`.
+`params` flows into logs, traces, and any `ChassisLogSink` you plug into `LoggingMiddleware`. Passwords, tokens, and other credentials must never appear there — expose only the fields that are safe to persist in telemetry. A `LoginCommand` would expose its `username` but never its `password`. The omission is deliberate, so say so where the `chassis_message_params` lint reports it: `// ignore: chassis_lint/chassis_message_params` above the `params` getter.
 
 ---
 
@@ -386,6 +402,8 @@ Handlers and middleware sit *inside* the dispatch pipeline; only the Presentatio
 
 Reuse belongs one level down. When two handlers need the same behavior, extract it into a service or repository method and inject it into both — the composition stays visible, testable with plain fakes, and outside the pipeline.
 
+Two checks back this rule. The generator fails the build on a mediator in a handler's constructor, and the `chassis_no_mediator_dependency` lint flags what the build cannot see: any other class that holds a mediator — a middleware, a service injected into a handler — and any call to one from a handler or a middleware.
+
 ```dart
 // ❌ Handler reaching back into the pipeline — rejected at build time
 @chassisHandler
@@ -497,7 +515,7 @@ canonical `package:` form for every import under `lib/`; the standard
 
 ### DO annotate Handlers with `@chassisHandler` to trigger code generation
 
-The `@chassisHandler` annotation marks a handler for automatic registration in the generated mediator. The `chassis_builder` collects annotated handlers reachable from the `@ChassisApp` library's import graph (plus declared `@chassisModule` packages) and produces the mediator class with every handler registered in its constructor. Without this annotation the handler is invisible to the generator — it will not be wired, and its message will fail the build as unhandled (see below).
+The `@chassisHandler` annotation marks a handler for automatic registration in the generated mediator. The `chassis_builder` collects every annotated handler under the `lib/` of the `@ChassisApp` library's package (plus declared `@chassisModule` packages) and produces the mediator class with every handler registered in its constructor. Without this annotation the handler is invisible to the generator — it will not be wired, and its message will fail the build as unhandled (see below).
 
 ```dart
 @chassisHandler
@@ -548,9 +566,9 @@ class DeleteOrderCommandHandler
 
 ### DO declare the composition root in a dedicated `lib/mediator.dart`
 
-Place `@ChassisApp` on the library directive of `lib/mediator.dart`. This file has exactly two jobs: carry the annotation, and hold the imports that make every handler reachable from the generator's import-graph walk (directly or through feature barrels). The generator emits the mediator in the adjacent `mediator.chassis.dart`: a `class AppMediator extends Mediator` whose *only* member is a constructor taking every deduplicated handler dependency as a required named parameter and registering all handlers. There are no per-message methods and nothing else to generate — the mediator's public API is the `run`/`read`/`watch` it inherits.
+Place `@ChassisApp` on the library directive of `lib/mediator.dart`. This file has exactly two jobs: carry the annotation, and re-export the generated mediator. It imports no handler: the generator scans every library under the package's `lib/`. The generator emits the mediator in the adjacent `mediator.chassis.dart`: a `class AppMediator extends Mediator` whose *only* member is a constructor taking every deduplicated handler dependency as a required named parameter and registering all handlers. There are no per-message methods and nothing else to generate — the mediator's public API is the `run`/`read`/`watch` it inherits.
 
-The import-graph walk never crosses package boundaries: handlers living in another package are contributed by declaring that package's `@chassisModule` class in `@ChassisApp(modules: [...])`.
+Discovery never crosses package boundaries: handlers living in another package are contributed by declaring that package's `@chassisModule` class in `@ChassisApp(modules: [...])`.
 
 ```dart
 // lib/mediator.dart — the composition root
@@ -558,10 +576,6 @@ The import-graph walk never crosses package boundaries: handlers living in anoth
 library;
 
 import 'package:chassis/chassis.dart';
-
-// These imports make the handlers reachable from the generator's walk.
-import 'package:app/orders/application/application.dart';
-import 'package:app/users/application/application.dart';
 
 export 'mediator.chassis.dart';
 
@@ -576,14 +590,14 @@ export 'mediator.chassis.dart';
 //       orderRepository: orderRepository,
 //       paymentGateway: paymentGateway,
 //     ));
-//     // ... every reachable handler
+//     // ... every handler under lib/
 //   }
 // }
 ```
 
-### DO give every reachable Command and Query a handler
+### DO give every Command and Query a handler
 
-A concrete Command or Query reachable from the `@ChassisApp` import graph with no `@chassisHandler` handler is a **build error** — chassis fails the build instead of letting the dispatch throw `HandlerNotRegisteredError` at runtime. This is the framework's flagship guarantee, enforced at the declaration site: since ViewModels dispatch message objects directly, the "does a handler exist?" proof cannot live at the call site, so the builder proves it once for the whole graph.
+A concrete Command or Query in the scope of the `@ChassisApp` library — anywhere under the app's `lib/`, or in a declared module — with no `@chassisHandler` handler is a **build error** — chassis fails the build instead of letting the dispatch throw `HandlerNotRegisteredError` at runtime. This is the framework's flagship guarantee, enforced at the declaration site: since ViewModels dispatch message objects directly, the "does a handler exist?" proof cannot live at the call site, so the builder proves it once for the whole application.
 
 For a message whose handler is not written yet, opt out explicitly with `@unhandledMessage` — the annotation is a visible, greppable TODO rather than a silent gap.
 
@@ -686,7 +700,7 @@ Dispatch failures never crash the call site: a throwing handler — even one tha
 
 ### DO cover the error path of every dispatch with `onState` or `onError`
 
-The callback contract is additive: `onState` (if provided) fires for **every** transition — loading, data, error — and `onSuccess` (`run`/`read`) / `onData` (`watch`) / `onError` are conveniences fired *after* it for their respective transition. `onError` receives `(Object error, StackTrace stack)`. Providing only `onSuccess` is the "invisible failure" anti-pattern: on failure nothing updates, nothing is emitted, and the user stares at a stale screen while the error vanishes. Every `run`, `read`, and `watch` must include `onState` or `onError`.
+The callback contract is additive: `onState` (if provided) fires for **every** transition — loading, data, error — and `onSuccess` (`run`/`read`) / `onData` (`watch`) / `onError` are conveniences fired *after* it for their respective transition. `onError` receives `(Object error, StackTrace stack)`. Providing only `onSuccess` is the "invisible failure" anti-pattern: on failure nothing updates, nothing is emitted, and the user stares at a stale screen while the error vanishes. Every `run`, `read`, and `watch` must include `onState` or `onError` — the `chassis_visible_error_path` lint checks all three.
 
 bad
 ```dart
@@ -1230,7 +1244,7 @@ void main() {
 }
 ```
 
-The composition root itself — the `@ChassisApp` annotation and the imports that make handlers reachable — lives in `lib/mediator.dart` (see [Code Generation](#code-generation)); `main.dart` only constructs and installs.
+The composition root itself — the `@ChassisApp` annotation — lives in `lib/mediator.dart` (see [Code Generation](#code-generation)); `main.dart` only constructs and installs.
 
 ### DON'T store the mediator in a global variable
 

@@ -293,7 +293,7 @@ void toggleFavorite() {
 
 The encoding is honest: the field really *is* `AsyncData`, so the UI renders the value with zero optimism-specific code. If a screen must visually mark the value as "unconfirmed", that is not optimistic UI anymore — model the status in the domain (e.g. a `pending` flag on the entity) or use the normal loading pipeline.
 
-On failure, the emitted `AsyncError.previous` is the last *confirmed* data — the latest completion of a run on the same `key`, or the data carried by `current:` at dispatch — never the optimistic value. Rendering `previous` on error (as usual) therefore rolls the UI back automatically. Pair with `RunPolicy.droppable()` — the key already defaults to the command's class — so a double-tap cannot dispatch the mutation twice.
+On failure, the emitted `AsyncError.previous` is the last *confirmed* data — the data carried by `current:` at dispatch, or, while other runs are pending on the same `key`, what was confirmed before them or completed by one of them since — never the optimistic value. Rendering `previous` on error (as usual) therefore rolls the UI back automatically. Runs that overlap on a key must write the same data: give a per-item mutation a per-item key. Pair with `RunPolicy.droppable()` — the key already defaults to the command's class — so a double-tap cannot dispatch the mutation twice.
 
 Two boundaries:
 

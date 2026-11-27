@@ -110,7 +110,7 @@ The type system enforces correct usage. Attempting to watch a ReadQuery results 
 
 Commands and Queries share an identity contract: **two messages of the same type with equal `params` are the same operation**. `params` is a `Map<String, Object?>` getter that defaults to an empty map; override it to expose the message's fields. It serves two purposes at once:
 
-- **Identity.** `==` and `hashCode` are derived from the runtime type and `params`. This is the contract that caching and deduplication middlewares (and tooling) rely on: a message is fully described by its type and its `params`. A field that affects the operation but is left out of `params` breaks that contract.
+- **Identity.** `==` and `hashCode` are derived from the runtime type and `params`. This is the contract that caching and deduplication middlewares (and tooling) rely on: a message is fully described by its type and its `params`. A field that affects the operation but is left out of `params` breaks that contract — the `chassis_message_params` lint flags a message whose `params` does not name every field.
 - **Logging.** `toString` and the `LoggingMiddleware` render `params`, so a trace reads `UpdateUserEmailCommand{userId: u1, newEmail: new@example.com}` instead of a bare type name.
 
 ```dart
@@ -128,7 +128,7 @@ final class UpdateUserEmailCommand extends Command<void> {
 }
 ```
 
-Entries are compared with `==`, so expose fields with value equality—strings, numbers, enums, value objects. Never include secrets—passwords, tokens—in `params`: everything in the map ends up in logs.
+Entries are compared with `==`, so expose fields with value equality—strings, numbers, enums, value objects. Lists, sets, and maps are compared element by element, so a collection of such values goes in as is. Never include secrets—passwords, tokens—in `params`: everything in the map ends up in logs.
 
 ## The Handler Contract
 

@@ -56,10 +56,9 @@ Chassis implements [Flutter's recommended app architecture](https://docs.flutter
 | `application/toggle_favorite_command.dart` | `ToggleFavoriteCommand` + its handler | ~25 lines |
 | `presentation/favorites_view_model.dart` | state + events + ViewModel | ~55 lines |
 | `presentation/favorites_screen.dart` | `ViewModelProvider` + `context.select` + `switch` | ~120 lines |
-| `lib/mediator.dart` | one new `import` making the handlers reachable | +1 line |
 | — | `dart run build_runner build` | required |
 
-Four new files plus a one-line touch to the composition root and a build step, roughly **100 lines** of logic and state plus the screen. Here is what the two operation files actually look like — a message and its handler, co-located:
+Four new files and a build step — the composition root is not touched: the generator finds annotated handlers anywhere under `lib/` — roughly **100 lines** of logic and state plus the screen. Here is what the two operation files actually look like — a message and its handler, co-located:
 
 ```dart
 // application/toggle_favorite_command.dart
@@ -112,7 +111,7 @@ A fair objection at this point: `ToggleFavoriteCommandHandler.run` is one line. 
 | Shared data layer (entity, repository interface, implementation) | 3 files | 3 files | 3 files |
 | Logic + state artifacts | 3 files (bloc, events, states) | 1 file (providers) | 3 files (2 message+handler, 1 VM/state/events) |
 | Screen | 1 file | 1 file | 1 file |
-| Composition root touched | widget tree (`BlocProvider`) | widget tree (`ProviderScope`) | `mediator.dart` (+1 import) and generated file |
+| Composition root touched | widget tree (`BlocProvider`) | widget tree (`ProviderScope`) | generated file only (`mediator.dart` untouched) |
 | Build step | none | optional (`riverpod_generator`) | **required** (`build_runner`) |
 | Logic + state lines (approx.) | ~105 | ~25 | ~100 |
 | **Total files** | **7** | **5** | **7** written, 1 edited, 1 generated |
@@ -145,7 +144,7 @@ All three stacks are compiler-checked here; the difference is how much the renam
 
 - **Bloc** — move the files, re-point imports, move the `BlocProvider`. Straightforward; nothing verifies the result beyond imports resolving.
 - **Riverpod** — providers are package-agnostic; move the files and re-point imports. Same: the compiler checks references, nothing checks layering.
-- **Chassis** — move the feature's four layers into the package, add a `@chassisModule` class, declare it in `@ChassisApp(modules: [FavoritesModule])`. The generator's import-graph walk deliberately never crosses package boundaries on its own, so this declaration is mandatory — and if you forget it, the build fails listing every orphaned message and the fix, and warns about the handlers it found in an undeclared package. The move is more ceremonial than on the other stacks, and the wiring proof survives it. See [Code Generation](03_code_generation.md#modules-cross-package-handler-discovery).
+- **Chassis** — move the feature's four layers into the package, add a `@chassisModule` class, declare it in `@ChassisApp(modules: [FavoritesModule])`. The generator scans the app's own package and deliberately never crosses package boundaries on its own, so this declaration is mandatory — and if you forget it, the build fails listing every orphaned message and the fix, and warns about the handlers it found in an undeclared package. The move is more ceremonial than on the other stacks, and the wiring proof survives it. See [Code Generation](03_code_generation.md#modules-cross-package-handler-discovery).
 
 ## What the extra artifacts buy
 
@@ -157,7 +156,7 @@ A Chassis feature is always a message, a handler, a ViewModel method — in that
 
 ### Missing handler = build error
 
-Because operations are declared as message types, the "does every operation have an implementation?" question has a static answer, and the builder checks it: a concrete `Command` or `ReadQuery` or `WatchQuery` reachable from the app graph with no handler **fails the build**, at the message's declaration site, before the app ever runs. Bloc has no equivalent question to check (an event and its handler live in the same class), and Riverpod resolves the graph at runtime. This guarantee is what the mandatory `build_runner` step purchases. See [Code Generation](03_code_generation.md#missing-handlers-fail-the-build).
+Because operations are declared as message types, the "does every operation have an implementation?" question has a static answer, and the builder checks it: a concrete `Command` or `ReadQuery` or `WatchQuery` declared anywhere in the app — its own `lib/` or a declared module — with no handler **fails the build**, at the message's declaration site, before the app ever runs. Bloc has no equivalent question to check (an event and its handler live in the same class), and Riverpod resolves the graph at runtime. This guarantee is what the mandatory `build_runner` step purchases. See [Code Generation](03_code_generation.md#missing-handlers-fail-the-build).
 
 ### The test seams are part of the shape
 
