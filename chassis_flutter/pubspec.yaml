@@ -2,7 +2,7 @@ name: chassis_flutter
 description: Flutter integration of the chassis framework — ViewModel, ViewModelProvider, AsyncBuilder, and event handling.
 version: 1.0.0
 repository: https://github.com/pierremrtn/chassis
-homepage: https://affordant.gitbook.io/chassis/
+homepage: https://pierremrtn.github.io/chassis/
 topics: 
   - chassis
   - mvvm

@@ -2,7 +2,7 @@ name: chassis_lint
 description: Analyzer plugin enforcing the chassis framework doctrine — visible error paths, await-free ViewModels, and dispatch-free widgets.
 version: 0.1.0
 repository: https://github.com/pierremrtn/chassis
-homepage: https://affordant.gitbook.io/chassis/
+homepage: https://pierremrtn.github.io/chassis/
 publish_to: none
 
 environment:

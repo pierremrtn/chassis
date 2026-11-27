@@ -2,7 +2,7 @@ name: chassis
 description: Core architectural primitives of the chassis framework — CQRS commands and queries, mediator, middleware, and Async state.
 version: 1.0.0
 repository: https://github.com/pierremrtn/chassis
-homepage: https://affordant.gitbook.io/chassis/
+homepage: https://pierremrtn.github.io/chassis/
 topics: 
   - chassis
   - mvvm
