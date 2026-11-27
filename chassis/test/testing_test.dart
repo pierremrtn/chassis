@@ -191,24 +191,25 @@ void main() {
       );
     });
 
-    test('a stub keyed by an abstract message type throws ArgumentError', () {
+    test('a stub keyed by an abstract message type throws '
+        'AbstractMessageTypeError', () {
       final mediator = TestMediator();
 
       expect(
         () => mediator.whenRun<Command<Todo>, Todo>(
           (cmd) async => const Todo('x'),
         ),
-        throwsA(isA<ArgumentError>()),
+        throwsA(isA<AbstractMessageTypeError>()),
       );
       expect(
         () => mediator.whenRead<ReadQuery<String>, String>((q) async => 'x'),
-        throwsA(isA<ArgumentError>()),
+        throwsA(isA<AbstractMessageTypeError>()),
       );
       expect(
         () => mediator.whenWatch<WatchQuery<List<Todo>>, List<Todo>>(
           (q) => const Stream.empty(),
         ),
-        throwsA(isA<ArgumentError>()),
+        throwsA(isA<AbstractMessageTypeError>()),
       );
     });
 

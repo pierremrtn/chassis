@@ -224,6 +224,35 @@ void main() {
   });
 
   group('Async equality', () {
+    test('covariant type arguments preserve symmetry and hash lookup', () {
+      final error = StateError('same error');
+      final pairs = <(Async<Object?>, Async<Object?>)>[
+        (const AsyncData<int>(1), const AsyncData<num>(1)),
+        (const AsyncData<int>(1), const AsyncData<int?>(1)),
+        (const AsyncLoading<int>(), const AsyncLoading<num>()),
+        (const AsyncLoading<int>(), const AsyncLoading<int?>()),
+        (AsyncError<int>(error), AsyncError<num>(error)),
+        (AsyncError<int>(error), AsyncError<int?>(error)),
+      ];
+      for (final (narrow, wide) in pairs) {
+        expect(narrow == wide, isFalse);
+        expect(wide == narrow, isFalse);
+        expect({narrow, wide}, hasLength(2));
+        expect({wide, narrow}, hasLength(2));
+      }
+      final equalPairs = <(Async<Object?>, Async<Object?>)>[
+        (const AsyncData<num>(1), const AsyncData<num>(1.0)),
+        (const AsyncLoading<num>(), const AsyncLoading<num>()),
+        (AsyncError<num>(error), AsyncError<num>(error)),
+      ];
+      for (final (a, b) in equalPairs) {
+        expect(a == b, isTrue);
+        expect(b == a, isTrue);
+        expect(a.hashCode, b.hashCode);
+        expect({a}.contains(b), isTrue);
+      }
+    });
+
     test('AsyncData equality', () {
       expect(const Async.data(1), const Async.data(1));
       expect(const Async.data(1), isNot(const Async.data(2)));

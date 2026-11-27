@@ -36,6 +36,27 @@ class HandlerNotRegisteredError({
       'generated mediator.';
 }
 
+/// Thrown when a handler is registered under an abstract message type
+/// (`Command<R>`, `Query<R>`, `ReadQuery<R>`, or `WatchQuery<R>` itself).
+///
+/// `registerQueryHandler<ReadQuery<String>, String>(handler)` compiles —
+/// handler types are covariant — but dispatch looks handlers up by the
+/// concrete runtime type of the message, so such a registration could never
+/// be reached. It happens when the handler variable is upcast (iterating a
+/// heterogeneous collection, say) and inference falls back to the bound.
+class AbstractMessageTypeError({
+  /// The abstract type the registration was keyed by.
+  required final Type requestType,
+}) extends ChassisError {
+  @override
+  String toString() =>
+      'AbstractMessageTypeError: a handler was registered under the abstract '
+      'message type $requestType, which no dispatch can reach — handlers are '
+      'looked up by the concrete runtime type of the message.\n'
+      'Fix: let inference see the concrete handler type (avoid upcasting the '
+      'handler variable), or pass the type arguments explicitly.';
+}
+
 /// Thrown when a handler is registered for a type that already has one.
 ///
 /// Thrown unconditionally (debug and release behave identically): a duplicate

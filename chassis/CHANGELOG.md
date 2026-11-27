@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- Isolate log sink failures from command/query results and watched streams.
+- Make `Async` equality symmetric across covariant and nullable type
+  arguments, consistent with `hashCode`.
+- `CrashReportingMiddleware` ignores a reporter that throws: the caller
+  always receives the original failure, never the reporter's.
+- Restore the `Mediator` class documentation, which had slid onto
+  `HandlerKind`.
+- **Breaking:** registering a handler under an abstract message type throws
+  `AbstractMessageTypeError` instead of `ArgumentError`. Every wiring
+  mistake the mediator reports is now a `ChassisError`.
+- Message identity compares the list, set and map values of `params`
+  element by element, and hashes them accordingly: two messages built from
+  equal collections are now equal, where Dart's identity comparison of
+  collections made them always differ.
+- **Breaking:** `Mediator.run` and `Mediator.read` never throw
+  synchronously. A missing handler, or a handler throwing before it returns
+  its future, fails the returned future — where it used to throw at the
+  call site unless a middleware happened to be installed.
+
 ## 1.0.0
 
 First stable release.

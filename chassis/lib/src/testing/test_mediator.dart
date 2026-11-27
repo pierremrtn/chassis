@@ -38,7 +38,7 @@ import '../mediator/query.dart';
 /// second stub for the same message type throws [DuplicateHandlerError], and
 /// a stub keyed by an abstract message type (`whenRun` called without type
 /// arguments and without an annotated closure parameter, so inference falls
-/// back to `Command<R>`) throws [ArgumentError]. Give inference the concrete
+/// back to `Command<R>`) throws [AbstractMessageTypeError]. Give inference the concrete
 /// type: `whenRun<AddTodoCommand, Todo>(...)` or
 /// `whenRun((AddTodoCommand cmd) async => ...)`.
 ///
@@ -77,7 +77,7 @@ class TestMediator extends Mediator {
   ///
   /// A throwing closure stubs a failure. Registration guards apply: a second
   /// stub for [C] throws [DuplicateHandlerError]; an abstract [C] throws
-  /// [ArgumentError].
+  /// [AbstractMessageTypeError].
   void whenRun<C extends Command<R>, R>(Future<R> Function(C command) handler) {
     registerCommandHandler(_StubCommandHandler<C, R>(handler));
   }
@@ -87,7 +87,7 @@ class TestMediator extends Mediator {
   ///
   /// A throwing closure stubs a failure. Registration guards apply: a second
   /// stub for [Q] throws [DuplicateHandlerError]; an abstract [Q] throws
-  /// [ArgumentError].
+  /// [AbstractMessageTypeError].
   void whenRead<Q extends ReadQuery<R>, R>(
     Future<R> Function(Q query) handler,
   ) {
@@ -100,7 +100,7 @@ class TestMediator extends Mediator {
   ///
   /// A throwing closure stubs a failure. Registration guards apply: a second
   /// stub for [Q] throws [DuplicateHandlerError]; an abstract [Q] throws
-  /// [ArgumentError].
+  /// [AbstractMessageTypeError].
   void whenWatch<Q extends WatchQuery<R>, R>(
     Stream<R> Function(Q query) handler,
   ) {

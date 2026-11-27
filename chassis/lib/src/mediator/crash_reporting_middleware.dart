@@ -7,6 +7,8 @@ import 'query.dart';
 
 /// Middleware that reports every failure crossing the mediator to a crash
 /// reporter, then lets it propagate — reporting never swallows failures.
+/// A reporter that throws is ignored: the caller always receives the
+/// original failure, never the reporter's.
 ///
 /// The middleware chain is chassis's observability channel (there is no
 /// `Observer` hook): it sees the typed message and its params, and is wired
@@ -30,7 +32,12 @@ class CrashReportingMiddleware(
   _report,
 ) extends MediatorMiddleware {
   void _reportError(Object error, StackTrace stack) {
-    _report(error, stack, fatal: error is Error);
+    try {
+      _report(error, stack, fatal: error is Error);
+    } catch (_) {
+      // Reporting is best effort: a failing reporter may neither replace
+      // the operation's own failure nor interrupt a watched stream.
+    }
   }
 
   @override

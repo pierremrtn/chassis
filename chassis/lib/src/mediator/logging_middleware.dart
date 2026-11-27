@@ -81,7 +81,8 @@ class const PrintLogSink() implements ChassisLogSink {
 /// Middleware that traces every mediator operation: dispatch, outcome,
 /// duration, and errors with stack traces.
 ///
-/// Errors are always rethrown — logging never swallows failures.
+/// Operation errors are always rethrown. Sink failures are ignored so
+/// logging cannot prevent an operation or change its outcome.
 ///
 /// ```dart
 /// final mediator = AppMediator(...)
@@ -112,17 +113,22 @@ class LoggingMiddleware({
     Object? error,
     StackTrace? stackTrace,
   }) {
-    _sink.write(
-      ChassisLogRecord(
-        event: event,
-        kind: kind,
-        request: request,
-        params: _paramsOf(request),
-        elapsed: elapsed,
-        error: error,
-        stackTrace: stackTrace,
-      ),
-    );
+    try {
+      _sink.write(
+        ChassisLogRecord(
+          event: event,
+          kind: kind,
+          request: request,
+          params: _paramsOf(request),
+          elapsed: elapsed,
+          error: error,
+          stackTrace: stackTrace,
+        ),
+      );
+    } catch (_) {
+      // Logging is best effort: neither a sink nor diagnostic params may
+      // prevent dispatch, replace its result, or interrupt a watched stream.
+    }
   }
 
   Future<R> _traceFuture<R>(

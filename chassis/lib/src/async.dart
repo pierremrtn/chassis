@@ -161,7 +161,10 @@ sealed class Async<T> {
 class const AsyncData<T>(final T value) extends Async<T> {
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is AsyncData<T> && other.value == value;
+      identical(this, other) ||
+      other.runtimeType == runtimeType &&
+          other is AsyncData<T> &&
+          other.value == value;
 
   @override
   int get hashCode => Object.hash(AsyncData<T>, value);
@@ -178,7 +181,9 @@ class const AsyncLoading<T>({
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is AsyncLoading<T> && other.previous == previous;
+      other.runtimeType == runtimeType &&
+          other is AsyncLoading<T> &&
+          other.previous == previous;
 
   @override
   int get hashCode => Object.hash(AsyncLoading<T>, previous);
@@ -199,7 +204,8 @@ class const AsyncError<T>(
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is AsyncError<T> &&
+      other.runtimeType == runtimeType &&
+          other is AsyncError<T> &&
           other.error == error &&
           other.stackTrace == stackTrace &&
           other.previous == previous;

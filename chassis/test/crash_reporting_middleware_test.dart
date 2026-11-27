@@ -132,4 +132,34 @@ void main() {
     expect(reports.single.error, isA<HandlerNotRegisteredError>());
     expect(reports.single.fatal, isTrue);
   });
+
+  group('a reporter that throws', () {
+    late Mediator failing;
+
+    setUp(() {
+      failing = Mediator()
+        ..registerCommandHandler(DomainFailHandler())
+        ..registerQueryHandler(ErroringWatchHandler())
+        ..addMiddleware(
+          CrashReportingMiddleware(
+            (error, stack, {required bool fatal}) =>
+                throw StateError('reporter down'),
+          ),
+        );
+    });
+
+    test('does not replace the failure of a command', () async {
+      await expectLater(
+        failing.run(DomainFailCommand()),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('does not replace the error of a watched stream', () async {
+      await expectLater(
+        failing.watch(ErroringWatchQuery()),
+        emitsInOrder([1, emitsError(isA<FormatException>()), emitsDone]),
+      );
+    });
+  });
 }

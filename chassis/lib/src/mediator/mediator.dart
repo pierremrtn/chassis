@@ -4,41 +4,6 @@ import 'errors.dart';
 import 'middleware.dart';
 import 'query.dart';
 
-/// A mediator that coordinates between commands, queries, and their handlers.
-///
-/// The mediator implements the Mediator pattern, providing a centralized way to
-/// handle commands and queries without direct coupling between senders and receivers.
-/// It maintains registries of handlers and routes requests to the appropriate handlers.
-///
-/// Registration and dispatch throw [ChassisError] subtypes on wiring
-/// mistakes ([DuplicateHandlerError], [HandlerNotRegisteredError]) —
-/// identically in debug and release builds.
-///
-/// Dispatch is keyed by the **exact runtime type** of the message: a
-/// subclass of a registered command/query is not routed to the parent's
-/// handler, and generic message classes are unsupported (their type
-/// arguments would make the runtime key ambiguous — `chassis_builder`
-/// rejects them at build time). Declare one concrete, `final` message class
-/// per operation.
-///
-/// Example usage:
-/// ```dart
-/// // Create the mediator instance
-/// final mediator = Mediator();
-///
-/// // Register handlers (handlers implement the handler interfaces)
-/// mediator.registerQueryHandler<GetUserQuery, User>(
-///   GetUserQueryHandler(userRepository),
-/// );
-///
-/// mediator.registerCommandHandler<CreateUserCommand, User>(
-///   CreateUserCommandHandler(userRepository),
-/// );
-///
-/// // Use the mediator
-/// final user = await mediator.read(GetUserQuery(userId: '123'));
-/// final newUser = await mediator.run(CreateUserCommand(name: 'John', email: 'john@example.com'));
-/// ```
 /// The kind of handler behind a [HandlerRegistration] — which dispatch
 /// method routes to it.
 enum HandlerKind {
@@ -69,6 +34,41 @@ class const HandlerRegistration({
       'HandlerRegistration($messageType → $handlerType, ${kind.name})';
 }
 
+/// A mediator that coordinates between commands, queries, and their handlers.
+///
+/// The mediator implements the Mediator pattern, providing a centralized way to
+/// handle commands and queries without direct coupling between senders and receivers.
+/// It maintains registries of handlers and routes requests to the appropriate handlers.
+///
+/// Registration and dispatch throw [ChassisError] subtypes on wiring
+/// mistakes ([DuplicateHandlerError], [AbstractMessageTypeError],
+/// [HandlerNotRegisteredError]) — identically in debug and release builds.
+///
+/// Dispatch is keyed by the **exact runtime type** of the message: a
+/// subclass of a registered command/query is not routed to the parent's
+/// handler, and generic message classes are unsupported (their type
+/// arguments would make the runtime key ambiguous — `chassis_builder`
+/// rejects them at build time). Declare one concrete, `final` message class
+/// per operation.
+///
+/// Example usage:
+/// ```dart
+/// // Create the mediator instance
+/// final mediator = Mediator();
+///
+/// // Register handlers (handlers implement the handler interfaces)
+/// mediator.registerQueryHandler<GetUserQuery, User>(
+///   GetUserQueryHandler(userRepository),
+/// );
+///
+/// mediator.registerCommandHandler<CreateUserCommand, User>(
+///   CreateUserCommandHandler(userRepository),
+/// );
+///
+/// // Use the mediator
+/// final user = await mediator.read(GetUserQuery(userId: '123'));
+/// final newUser = await mediator.run(CreateUserCommand(name: 'John', email: 'john@example.com'));
+/// ```
 class Mediator {
   final Map<Type, ReadHandler<ReadQuery<Object?>, Object?>> _queryHandlers = {};
   final Map<Type, WatchHandler<WatchQuery<Object?>, Object?>> _streamHandlers =
@@ -88,11 +88,7 @@ class Mediator {
   /// collection) and inference falls back to the bound.
   static void _rejectAbstractKey(Type key, Set<Type> abstractTypes) {
     if (abstractTypes.contains(key)) {
-      throw ArgumentError(
-        'register with the concrete message type — got the abstract $key. '
-        'Let inference see the concrete handler type (avoid upcasting the '
-        'handler variable), or pass the type arguments explicitly.',
-      );
+      throw AbstractMessageTypeError(requestType: key);
     }
   }
 
@@ -105,7 +101,8 @@ class Mediator {
   /// determine the handler type and register it in the appropriate registry.
   ///
   /// Throws a [DuplicateHandlerError] if a handler is already registered
-  /// for the same query type.
+  /// for the same query type, and an [AbstractMessageTypeError] if [Q] is
+  /// an abstract message type.
   ///
   /// Example:
   /// ```dart
@@ -146,7 +143,8 @@ class Mediator {
   /// Registers a command handler for the specified command type.
   ///
   /// Throws a [DuplicateHandlerError] if a handler is already registered
-  /// for the same command type.
+  /// for the same command type, and an [AbstractMessageTypeError] if [C] is
+  /// the abstract `Command<T>`.
   ///
   /// Example:
   /// ```dart
@@ -206,8 +204,12 @@ class Mediator {
   /// Executes a read query and returns the result.
   ///
   /// Looks up the appropriate [ReadHandler] for the query type and executes it.
-  /// Throws a [HandlerNotRegisteredError] if no handler is registered for
-  /// the query type.
+  /// The returned future completes with a [HandlerNotRegisteredError] if no
+  /// handler is registered for the query type.
+  ///
+  /// Every failure arrives through the returned future — a missing handler
+  /// and a handler throwing before it returns its future included — never as
+  /// a synchronous throw, with or without middlewares.
   ///
   /// Example:
   /// ```dart
@@ -233,14 +235,17 @@ class Mediator {
       execution = (q) => middleware.onRead(q, next, context: context);
     }
 
-    return execution(query);
+    // Future.sync turns a synchronous throw into a failed future and hands
+    // an already-created future back untouched.
+    return Future.sync(() => execution(query));
   }
 
   /// Executes a watch query and returns a stream of results.
   ///
   /// Looks up the appropriate [WatchHandler] for the query type and executes it.
-  /// Throws a [HandlerNotRegisteredError] if no handler is registered for
-  /// the query type.
+  /// Throws a [HandlerNotRegisteredError] — synchronously, there is no
+  /// stream yet to carry it — if no handler is registered for the query
+  /// type.
   ///
   /// Example:
   /// ```dart
@@ -273,8 +278,12 @@ class Mediator {
   /// Executes a command and returns the result.
   ///
   /// Looks up the appropriate [CommandHandler] for the command type and executes it.
-  /// Throws a [HandlerNotRegisteredError] if no handler is registered for
-  /// the command type.
+  /// The returned future completes with a [HandlerNotRegisteredError] if no
+  /// handler is registered for the command type.
+  ///
+  /// Every failure arrives through the returned future — a missing handler
+  /// and a handler throwing before it returns its future included — never as
+  /// a synchronous throw, with or without middlewares.
   ///
   /// Example:
   /// ```dart
@@ -300,7 +309,9 @@ class Mediator {
       execution = (c) => middleware.onRun(c, next, context: context);
     }
 
-    return execution(command);
+    // Future.sync turns a synchronous throw into a failed future and hands
+    // an already-created future back untouched.
+    return Future.sync(() => execution(command));
   }
 
   /// Checks if a handler is available for the specified type.

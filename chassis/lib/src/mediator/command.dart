@@ -31,6 +31,10 @@ abstract base class Command<R> {
   /// and tooling may rely on: a message is fully described by its type and
   /// its [params]. A field that affects the operation but is left out of
   /// [params] breaks that contract.
+  ///
+  /// Values are compared with `==`; lists, sets and maps are compared
+  /// element by element, so a collection field can go in [params] as is. A
+  /// value whose class has no value equality still compares by identity.
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

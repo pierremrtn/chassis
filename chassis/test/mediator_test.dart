@@ -128,6 +128,34 @@ void main() {
     });
   });
 
+  group('Mediator failures arrive through the future', () {
+    test('an unregistered run or read returns a failed future, with or '
+        'without middlewares', () async {
+      for (final mediator in [
+        Mediator(),
+        Mediator()..addMiddleware(_PassThroughMiddleware()),
+      ]) {
+        final run = mediator.run(IncrementCommand(1));
+        final read = mediator.read(GetGreetingQuery('x'));
+
+        await expectLater(run, throwsA(isA<HandlerNotRegisteredError>()));
+        await expectLater(read, throwsA(isA<HandlerNotRegisteredError>()));
+      }
+    });
+
+    test(
+      'a handler throwing before it returns a future fails the future',
+      () async {
+        final mediator = Mediator()
+          ..registerCommandHandler(_SyncThrowingHandler());
+
+        final future = mediator.run(_SyncThrowingCommand());
+
+        await expectLater(future, throwsA(isA<StateError>()));
+      },
+    );
+  });
+
   group('Mediator duplicate registration', () {
     test('duplicate ReadHandler throws DuplicateHandlerError', () {
       final mediator = Mediator()..registerQueryHandler(GetGreetingHandler());
@@ -206,7 +234,8 @@ void main() {
   });
 
   group('Mediator abstract registration keys', () {
-    test('registering under an abstract query type throws ArgumentError', () {
+    test('registering under an abstract query type throws '
+        'AbstractMessageTypeError', () {
       final mediator = Mediator();
 
       expect(
@@ -214,46 +243,46 @@ void main() {
           GetGreetingHandler(),
         ),
         throwsA(
-          isA<ArgumentError>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('concrete'), contains('ReadQuery<String>')),
-          ),
+          isA<AbstractMessageTypeError>()
+              .having((e) => e.requestType, 'requestType', ReadQuery<String>)
+              .having(
+                (e) => e.toString(),
+                'toString',
+                allOf(contains('concrete'), contains('ReadQuery<String>')),
+              ),
         ),
       );
       expect(
         () => mediator.registerQueryHandler<WatchQuery<int>, int>(
           WatchCounterQueryHandler(),
         ),
-        throwsA(isA<ArgumentError>()),
+        throwsA(isA<AbstractMessageTypeError>()),
       );
       expect(
         () => mediator.registerQueryHandler<Query<String>, String>(
           GetGreetingHandler(),
         ),
-        throwsA(isA<ArgumentError>()),
+        throwsA(isA<AbstractMessageTypeError>()),
       );
     });
 
-    test(
-      'registering under the abstract Command type throws ArgumentError',
-      () {
-        final mediator = Mediator();
+    test('registering under the abstract Command type throws '
+        'AbstractMessageTypeError', () {
+      final mediator = Mediator();
 
-        expect(
-          () => mediator.registerCommandHandler<Command<int>, int>(
-            IncrementHandler(),
+      expect(
+        () => mediator.registerCommandHandler<Command<int>, int>(
+          IncrementHandler(),
+        ),
+        throwsA(
+          isA<AbstractMessageTypeError>().having(
+            (e) => e.toString(),
+            'toString',
+            contains('Command<int>'),
           ),
-          throwsA(
-            isA<ArgumentError>().having(
-              (e) => e.message,
-              'message',
-              contains('Command<int>'),
-            ),
-          ),
-        );
-      },
-    );
+        ),
+      );
+    });
 
     test('an upcast handler variable is rejected at registration', () {
       // The realistic trigger: inference falls back to the variable's static
@@ -265,7 +294,7 @@ void main() {
 
       expect(
         () => mediator.registerQueryHandler(upcast),
-        throwsA(isA<ArgumentError>()),
+        throwsA(isA<AbstractMessageTypeError>()),
       );
     });
   });
@@ -278,6 +307,78 @@ void main() {
       expect(
         GetGreetingQuery('Ada').hashCode,
         GetGreetingQuery('Ada').hashCode,
+      );
+    });
+
+    test('collection params are compared element by element', () {
+      _TagCommand build() => _TagCommand(
+        tags: ['a', 'b'],
+        owners: {'x', 'y'},
+        weights: {
+          'a': [1, 2],
+        },
+      );
+
+      expect(build(), build());
+      expect(build().hashCode, build().hashCode);
+      // Same elements, another order: a list differs, a set does not.
+      expect(
+        build(),
+        isNot(
+          _TagCommand(
+            tags: ['b', 'a'],
+            owners: {'x', 'y'},
+            weights: {
+              'a': [1, 2],
+            },
+          ),
+        ),
+      );
+      expect(
+        build(),
+        _TagCommand(
+          tags: ['a', 'b'],
+          owners: {'y', 'x'},
+          weights: {
+            'a': [1, 2],
+          },
+        ),
+      );
+      // A difference nested in a map's list value is seen.
+      expect(
+        build(),
+        isNot(
+          _TagCommand(
+            tags: ['a', 'b'],
+            owners: {'x', 'y'},
+            weights: {
+              'a': [1, 3],
+            },
+          ),
+        ),
+      );
+    });
+
+    test('a set of collections is compared by content', () {
+      expect(
+        _NestedSetQuery({
+          [1, 2],
+          [3],
+        }),
+        _NestedSetQuery({
+          [3],
+          [1, 2],
+        }),
+      );
+      expect(
+        _NestedSetQuery({
+          [1, 2],
+        }),
+        isNot(
+          _NestedSetQuery({
+            [1, 4],
+          }),
+        ),
       );
     });
 
@@ -310,4 +411,34 @@ void main() {
       expect(WatchCounterQuery().toString(), 'WatchCounterQuery');
     });
   });
+}
+
+class _PassThroughMiddleware extends MediatorMiddleware {}
+
+final class _SyncThrowingCommand() extends Command<int>;
+
+/// Not `async`: the throw happens before any future exists.
+class _SyncThrowingHandler
+    implements CommandHandler<_SyncThrowingCommand, int> {
+  @override
+  Future<int> run(_SyncThrowingCommand command) => throw StateError('sync');
+}
+
+final class _TagCommand({
+  required final List<String> tags,
+  required final Set<String> owners,
+  required final Map<String, List<int>> weights,
+}) extends Command<void> {
+  @override
+  Map<String, Object?> get params => {
+    'tags': tags,
+    'owners': owners,
+    'weights': weights,
+  };
+}
+
+final class _NestedSetQuery(final Set<List<int>> groups)
+    extends ReadQuery<int> {
+  @override
+  Map<String, Object?> get params => {'groups': groups};
 }

@@ -51,8 +51,15 @@ final class SaveCommand(final String name) extends Command<void> {
 }
 
 class SaveHandler implements CommandHandler<SaveCommand, void> {
+  final List<String> saved = [];
+
   @override
-  Future<void> run(SaveCommand command) async {}
+  Future<void> run(SaveCommand command) async => saved.add(command.name);
+}
+
+class ThrowingSink implements ChassisLogSink {
+  @override
+  void write(ChassisLogRecord record) => throw StateError('logger unavailable');
 }
 
 class FakeSink implements ChassisLogSink {
@@ -66,6 +73,61 @@ class FakeSink implements ChassisLogSink {
 
 void main() {
   group('LoggingMiddleware', () {
+    test(
+      'sink failures preserve dispatch, success and original errors',
+      () async {
+        final handler = SaveHandler();
+        final mediator = Mediator()
+          ..registerCommandHandler(handler)
+          ..registerQueryHandler(GetUserHandler())
+          ..registerQueryHandler(FailingQueryHandler())
+          ..addMiddleware(
+            LoggingMiddleware(sink: ThrowingSink(), logStart: true),
+          );
+
+        await mediator.run(SaveCommand('doc'));
+        expect(handler.saved, ['doc']);
+        expect(await mediator.read(GetUserQuery('42')), 'user-42');
+        await expectLater(
+          mediator.read(FailingQuery()),
+          throwsA(
+            isA<StateError>().having((e) => e.message, 'message', 'boom'),
+          ),
+        );
+      },
+    );
+
+    test('sink failures preserve stream data, errors and completion', () async {
+      final mediator = Mediator()
+        ..registerQueryHandler(FailingTickHandler())
+        ..addMiddleware(
+          LoggingMiddleware(
+            sink: ThrowingSink(),
+            logStart: true,
+            logStreamEvents: true,
+          ),
+        );
+
+      await expectLater(
+        mediator.watch(FailingTickQuery()),
+        emitsInOrder([
+          1,
+          emitsError(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'stream boom',
+            ),
+          ),
+          emitsDone,
+        ]),
+      );
+      expect(
+        () => mediator.watch(TickQuery()),
+        throwsA(isA<HandlerNotRegisteredError>()),
+      );
+    });
+
     test('logs read success with duration and params', () async {
       final sink = FakeSink();
       final mediator = Mediator()
