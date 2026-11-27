@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:build/build.dart';
 import 'package:code_builder/code_builder.dart' hide FunctionType, RecordType;
+import 'package:glob/glob.dart';
 import 'package:source_gen/source_gen.dart';
 
 const _handlerChecker = TypeChecker.typeNamedLiterally(
@@ -32,15 +31,20 @@ const _unhandledMessageChecker = TypeChecker.typeNamedLiterally(
 /// `@ChassisApp` (on the library directive).
 ///
 /// The generated class extends `Mediator`, takes every handler dependency as
-/// a required named constructor parameter (deduplicated by type), and
+/// a required named constructor parameter (one per type — or per parameter
+/// name for `dart:core` types, which say nothing about what a value is), and
 /// registers all handlers in its constructor. Dispatch happens through the
 /// inherited `run`/`read`/`watch` — no per-message methods are generated.
 ///
-/// `@chassisModule` classes generate nothing: they only mark a package's
-/// handler barrel so `@ChassisApp(modules: [...])` can discover handlers in
-/// other packages (handler discovery is scoped to each root library's own
-/// package). The generator still validates module libraries so wiring
-/// mistakes fail the module's own build.
+/// Discovery covers the whole app package: every library under `lib/` is
+/// scanned for `@chassisHandler` classes and for messages, whether or not
+/// the `@ChassisApp` library imports it. A build step can only list the
+/// files of its own package, so handlers living in another package are
+/// found through `@ChassisApp(modules: [...])`: `@chassisModule` classes
+/// generate nothing, they mark the library whose import graph leads to the
+/// package's handlers. The generator validates module libraries so wiring
+/// mistakes — including a handler the module library does not reach — fail
+/// the module's own build.
 ///
 /// Any wiring mistake (missing constructor, unknown module, a reachable
 /// message without a handler, ...) fails the build with an actionable error.
@@ -49,12 +53,18 @@ class ChassisGenerator extends Generator {
   const ChassisGenerator();
 
   @override
-  FutureOr<String?> generate(LibraryReader library, BuildStep buildStep) {
+  Future<String?> generate(LibraryReader library, BuildStep buildStep) async {
     final specs = <Spec>[];
+
+    // Resolving every library of the package is only worth it for the few
+    // libraries that declare a module or the app.
+    List<LibraryElement>? resolved;
+    Future<List<LibraryElement>> packageLibraries() async =>
+        resolved ??= await _packageLibraries(buildStep);
 
     for (final classElement in library.classes) {
       if (_moduleChecker.hasAnnotationOfExact(classElement)) {
-        _validateModule(classElement);
+        _validateModule(classElement, await packageLibraries());
       }
       if (_appChecker.hasAnnotationOfExact(classElement)) {
         throw InvalidGenerationSourceError(
@@ -71,7 +81,11 @@ class ChassisGenerator extends Generator {
     final appAnnotation = _appChecker.firstAnnotationOfExact(library.element);
     if (appAnnotation != null) {
       specs.add(
-        _generateAppMediator(library.element, ConstantReader(appAnnotation)),
+        _generateAppMediator(
+          library.element,
+          ConstantReader(appAnnotation),
+          await packageLibraries(),
+        ),
       );
     }
 
@@ -84,14 +98,42 @@ class ChassisGenerator extends Generator {
 
   // --- Module validation ---
 
+  /// Every library under `lib/` of the build step's package, in path order.
+  ///
+  /// Generated files are skipped: this builder's own output cannot be read
+  /// from the step that writes it, and `.g.dart`/`.freezed.dart` outputs
+  /// declare neither handlers nor messages.
+  Future<List<LibraryElement>> _packageLibraries(BuildStep buildStep) async {
+    final assets = await buildStep.findAssets(Glob('lib/**.dart')).toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    final libraries = <LibraryElement>[];
+    for (final asset in assets) {
+      if (asset.path.endsWith('.chassis.dart') ||
+          asset.path.endsWith('.g.dart') ||
+          asset.path.endsWith('.freezed.dart')) {
+        continue;
+      }
+      if (!await buildStep.resolver.isLibrary(asset)) continue;
+      try {
+        libraries.add(await buildStep.resolver.libraryFor(asset));
+      } on NonLibraryAssetException {
+        continue;
+      }
+    }
+    return libraries;
+  }
+
   /// Validates a `@chassisModule` declaration without generating anything.
   ///
   /// Modules exist for cross-package handler discovery only: the app-side
   /// generator walks the module's import graph (scoped to the module's
   /// package) to find its handlers. Validating here gives the module's own
   /// build early feedback on wiring mistakes.
-  void _validateModule(ClassElement moduleClass) {
-    final scan = _scanLibrary(moduleClass.library);
+  void _validateModule(
+    ClassElement moduleClass,
+    List<LibraryElement> packageLibraries,
+  ) {
+    final scan = _scan([moduleClass.library]);
     if (scan.handlers.isEmpty) {
       throw InvalidGenerationSourceError(
         'No @chassisHandler class is reachable from the library declaring '
@@ -102,6 +144,48 @@ class ChassisGenerator extends Generator {
       );
     }
     _toOperations(moduleClass, scan.handlers);
+    _rejectUnreachableModuleHandlers(moduleClass, scan, packageLibraries);
+  }
+
+  /// Fails the module's build when a `@chassisHandler` of its package is
+  /// reached by no module library.
+  ///
+  /// The app-side generator cannot list another package's files — it only
+  /// follows the imports of the module library — so such a handler would
+  /// stay unregistered in every app composing the module, silently.
+  void _rejectUnreachableModuleHandlers(
+    ClassElement moduleClass,
+    _LibraryScan moduleScan,
+    List<LibraryElement> packageLibraries,
+  ) {
+    final reached = {for (final h in moduleScan.handlers) _elementKey(h)};
+    for (final library in packageLibraries) {
+      if (library == moduleClass.library) continue;
+      if (!library.classes.any(_moduleChecker.hasAnnotationOfExact)) continue;
+      reached.addAll(_scan([library]).handlers.map(_elementKey));
+    }
+    final unreachable = [
+      for (final handler in _scan([
+        moduleClass.library,
+        ...packageLibraries,
+      ]).handlers)
+        if (!reached.contains(_elementKey(handler))) handler,
+    ];
+    if (unreachable.isEmpty) return;
+
+    final listing = unreachable
+        .map((h) => '  - ${h.name} (${h.library.uri})')
+        .join('\n');
+    throw InvalidGenerationSourceError(
+      'The library declaring ${moduleClass.name} does not reach every '
+      '@chassisHandler of package `${_packageOf(moduleClass.library)}`:\n'
+      '$listing\n'
+      'An app composing the module discovers handlers by following the '
+      "imports and exports of the module's library, so these would never "
+      'be registered. Import or export their libraries from '
+      '${moduleClass.library.uri} — typically the package barrel.',
+      element: moduleClass,
+    );
   }
 
   // --- App mediator generation ---
@@ -109,6 +193,7 @@ class ChassisGenerator extends Generator {
   Class _generateAppMediator(
     LibraryElement appLibrary,
     ConstantReader annotation,
+    List<LibraryElement> packageLibraries,
   ) {
     final mediatorName = annotation.read('mediatorName').stringValue;
 
@@ -154,7 +239,7 @@ class ChassisGenerator extends Generator {
     }
 
     for (final module in moduleClasses) {
-      final scan = _scanLibrary(module.library);
+      final scan = _scan([module.library]);
       if (scan.handlers.isEmpty) {
         throw InvalidGenerationSourceError(
           'No @chassisHandler class is reachable from the library declaring '
@@ -168,16 +253,19 @@ class ChassisGenerator extends Generator {
       scans.add(scan);
       addOperations(module, scan.handlers);
     }
-    final appScan = _scanLibrary(appLibrary);
+    // The app's own package is scanned whole: a handler or a message is
+    // found wherever it lives under lib/, imported by this library or not.
+    final appScan = _scan([appLibrary, ...packageLibraries]);
     scans.add(appScan);
     addOperations(appLibrary, appScan.handlers);
 
     if (operations.isEmpty) {
       throw InvalidGenerationSourceError(
         '@ChassisApp on library ${appLibrary.uri} found no @chassisHandler '
-        'class: none reachable from this library within package '
-        '`${_packageOf(appLibrary)}`, and no modules were declared. Import '
-        'your handlers (directly or via a barrel) or declare modules.',
+        'class: none declared under lib/ of package '
+        '`${_packageOf(appLibrary)}`, and no modules were declared. '
+        'Annotate your handler classes with @chassisHandler or declare '
+        'modules.',
         element: appLibrary,
       );
     }
@@ -190,28 +278,7 @@ class ChassisGenerator extends Generator {
     // HandlerNotRegisteredError at runtime — fail the build instead.
     _rejectUnhandledMessages(appLibrary, scans, seenMessageTypes);
 
-    // Deduplicate constructor dependencies across all handlers, keyed by
-    // resolved element so same-named types from different packages stay
-    // distinct.
-    final dependencies = <String, _Dependency>{};
-    final usedParamNames = <String>{};
-    for (final op in operations) {
-      for (final dep in op.dependencies) {
-        final key = _elementKey(dep.type.element);
-        final existing = dependencies[key];
-        if (existing != null) {
-          dep.paramName = existing.paramName;
-          continue;
-        }
-        var name = dep.preferredParamName;
-        var suffix = 2;
-        while (!usedParamNames.add(name)) {
-          name = '${dep.preferredParamName}${suffix++}';
-        }
-        dep.paramName = name;
-        dependencies[key] = dep;
-      }
-    }
+    final parameters = _mediatorParameters(operations);
 
     return Class(
       (c) => c
@@ -230,7 +297,7 @@ class ChassisGenerator extends Generator {
           Constructor(
             (ctor) => ctor
               ..optionalParameters.addAll(
-                dependencies.values.map(
+                parameters.map(
                   (dep) => Parameter(
                     (p) => p
                       ..name = dep.paramName
@@ -244,6 +311,73 @@ class ChassisGenerator extends Generator {
           ),
         ),
     );
+  }
+
+  /// Turns the handlers' constructor dependencies into the mediator's
+  /// constructor parameters, in first-seen order, and assigns each
+  /// dependency the parameter it is fed from.
+  ///
+  /// A dependency is identified by its resolved type — library identity,
+  /// type arguments and nullability all matter, while aliases of the same
+  /// type still share one parameter: every handler asking for a
+  /// `UserRepository` receives the same one. A `dart:core` type carries no
+  /// such identity (two `String`s are an API key and a base URL), so those
+  /// are identified by type *and* parameter name instead. Whatever stays
+  /// ambiguous fails the build rather than wiring one value to two roles.
+  List<_Dependency> _mediatorParameters(List<_Operation> operations) {
+    final dependencies = [for (final op in operations) ...op.dependencies];
+    final byName = <String, _Dependency>{};
+
+    // Named dependencies own their name: assign them first, so the outcome
+    // does not depend on the order handlers are visited in.
+    for (final dep in dependencies.where((d) => d.isIdentifiedByName)) {
+      final name = dep.publicName;
+      if (name.isEmpty) {
+        throw InvalidGenerationSourceError(
+          "${dep.handler.name}'s constructor parameter `${dep.name}` has "
+          'the dart:core type `${dep.type}`, which the generated mediator '
+          'exposes under the name of the parameter. Give it a name.',
+          element: dep.handler,
+        );
+      }
+      final existing = byName[name];
+      if (existing != null && existing.type != dep.type) {
+        throw InvalidGenerationSourceError(
+          'The dependency `$name` is declared as `${existing.type}` by '
+          '${existing.handler.name} and as `${dep.type}` by '
+          '${dep.handler.name}. Dependencies typed with a dart:core type '
+          'are matched by parameter name across handlers — one name, one '
+          'value — so the generated mediator cannot tell which one `$name` '
+          'is. Rename one of the parameters, or wrap the values in '
+          'dedicated types.',
+          element: dep.handler,
+        );
+      }
+      dep.paramName = name;
+      byName[name] ??= dep;
+    }
+
+    final byType = <DartType, _Dependency>{};
+    for (final dep in dependencies.where((d) => !d.isIdentifiedByName)) {
+      final existing = byType[dep.type];
+      if (existing != null) {
+        dep.paramName = existing.paramName;
+        continue;
+      }
+      var name = dep.typeParamName;
+      var suffix = 2;
+      while (byName.containsKey(name)) {
+        name = '${dep.typeParamName}${suffix++}';
+      }
+      dep.paramName = name;
+      byName[name] = dep;
+      byType[dep.type] = dep;
+    }
+
+    return [
+      for (final dep in dependencies)
+        if (identical(byName[dep.paramName], dep)) dep,
+    ];
   }
 
   Code _registration(_Operation op) {
@@ -333,8 +467,9 @@ class ChassisGenerator extends Generator {
         ? 'this message, which is'
         : 'these messages, which are';
     throw InvalidGenerationSourceError(
-      'No handler is registered for $label reachable from the @ChassisApp '
-      'library ${appLibrary.uri}:\n'
+      'No handler is registered for $label in the scope of the @ChassisApp '
+      'library ${appLibrary.uri} — package `${_packageOf(appLibrary)}`, '
+      'its modules, and what they import from other packages:\n'
       '$listing\n'
       'Dispatching an unhandled message throws HandlerNotRegisteredError at '
       'runtime, so chassis fails the build instead. Fix: annotate a handler '
@@ -346,26 +481,31 @@ class ChassisGenerator extends Generator {
     );
   }
 
-  // --- Discovery (import-graph walk, spike-validated) ---
+  // --- Discovery ---
 
-  /// Walks the import graph from [rootLibrary] and collects:
+  /// Walks the import graph from [roots] — libraries of one package — and
+  /// collects:
   ///
-  /// - `handlers`: `@chassisHandler` classes in [rootLibrary]'s own package;
+  /// - `handlers`: `@chassisHandler` classes in the roots' own package;
   /// - `messages`: concrete `Command`/`ReadQuery`/`WatchQuery` subclasses,
   ///   both in-package and in the export closure of directly imported
   ///   foreign libraries (anything the package's own code can name);
   /// - `foreignHandlers`: `@chassisHandler` classes found outside the
   ///   package (candidates for the missing-module warning).
   ///
+  /// The app passes every library under its `lib/`, so nothing in its
+  /// package depends on being imported; a module passes its declaring
+  /// library alone, since another package's files cannot be listed.
+  ///
   /// In-package libraries are traversed through imports and exports. A
   /// foreign library is scanned and traversed through its exports only (its
   /// public API); its imports are never followed. `dart:` libraries are
   /// skipped. Deterministic order (library URI, then class name).
-  _LibraryScan _scanLibrary(LibraryElement rootLibrary) {
-    final package = _packageOf(rootLibrary);
+  _LibraryScan _scan(List<LibraryElement> roots) {
+    final package = _packageOf(roots.first);
 
     final visited = <Uri>{};
-    final queue = <LibraryElement>[rootLibrary];
+    final queue = <LibraryElement>[...roots];
     final handlers = <ClassElement>[];
     final messages = <ClassElement>[];
     final foreignHandlers = <ClassElement>[];
@@ -552,8 +692,14 @@ class ChassisGenerator extends Generator {
     }
     final dependencies = [
       for (final param in handlerConstructor.formalParameters)
-        _Dependency(param.type, name: param.name!, isNamed: param.isNamed),
+        _Dependency(
+          param.type,
+          handler: handler,
+          name: param.name!,
+          isNamed: param.isNamed,
+        ),
     ];
+    _rejectSameTypeTwice(handler, dependencies);
 
     final messageElement = messageType.element;
     if (messageElement is! ClassElement) {
@@ -579,6 +725,32 @@ class ChassisGenerator extends Generator {
       messageType: messageType,
       dependencies: dependencies,
     );
+  }
+
+  /// Rejects a constructor taking the same type twice, unless the type is
+  /// identified by name (see [_mediatorParameters]): the generated mediator
+  /// holds one instance per type, so both parameters would silently receive
+  /// the same object.
+  void _rejectSameTypeTwice(
+    ClassElement handler,
+    List<_Dependency> dependencies,
+  ) {
+    final seen = <DartType, _Dependency>{};
+    for (final dep in dependencies) {
+      if (dep.isIdentifiedByName) continue;
+      final first = seen[dep.type];
+      if (first == null) {
+        seen[dep.type] = dep;
+        continue;
+      }
+      throw InvalidGenerationSourceError(
+        "${handler.name}'s constructor takes `${first.name}` and "
+        '`${dep.name}`, both typed `${dep.type}`. The generated mediator '
+        'provides one instance per type, so both would receive the same '
+        'object. Give each role its own type.',
+        element: handler,
+      );
+    }
   }
 
   /// Rejects handler dependencies that would let the handler dispatch — the
@@ -732,9 +904,17 @@ class _LibraryScan {
 
 /// A constructor dependency of a handler.
 class _Dependency {
-  _Dependency(this.type, {required this.name, required this.isNamed});
+  _Dependency(
+    this.type, {
+    required this.handler,
+    required this.name,
+    required this.isNamed,
+  });
 
   final DartType type;
+
+  /// The handler whose constructor declares this dependency.
+  final ClassElement handler;
 
   /// The handler constructor's own parameter name, used to pass the
   /// dependency back as a named argument when [isNamed] is true.
@@ -742,10 +922,24 @@ class _Dependency {
   final bool isNamed;
 
   /// The mediator constructor's parameter name for this dependency,
-  /// assigned during dedup (derived from the type, shared across handlers).
+  /// assigned by `_mediatorParameters` and shared across handlers.
   late String paramName;
 
-  String get preferredParamName {
+  /// Whether the parameter name, not the type alone, says what this
+  /// dependency is: `dart:core` types (`String`, `int`, `List<...>`, ...)
+  /// and types without a declaration (`dynamic`).
+  bool get isIdentifiedByName {
+    final uri = type.element?.library?.uri;
+    return uri == null || (uri.isScheme('dart') && uri.path == 'core');
+  }
+
+  /// [name] as the mediator can expose it: a named parameter of another
+  /// library cannot be private.
+  String get publicName => name.replaceFirst(RegExp('^_+'), '');
+
+  /// The parameter name derived from the type, for dependencies identified
+  /// by type.
+  String get typeParamName {
     final name = type.element?.name ?? 'dependency';
     return name[0].toLowerCase() + name.substring(1);
   }

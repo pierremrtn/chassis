@@ -91,6 +91,6 @@ void main() {
   );
 }
 
-// Never registered: private to this test, invisible to the generator's
-// import-graph walk from the @ChassisApp library.
+// Never registered: private to this test, and outside lib/ — the only
+// place the generator looks for the app's messages.
 final class _UnregisteredQuery extends ReadQuery<int> {}

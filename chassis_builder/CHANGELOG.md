@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- Deduplicate dependencies by their complete resolved type, preserving
+  generic arguments, library identity and nullability, including nested
+  generics and aliases.
+- **Discovery covers the whole app package.** Every library under `lib/`
+  is scanned for `@chassisHandler` classes and messages, imported by the
+  `@ChassisApp` library or not: `lib/mediator.dart` no longer needs to
+  import the handlers, and an unhandled message that only presentation
+  code imported — previously missed — now fails the build.
+- A module's build fails when a `@chassisHandler` of its package is
+  reached by no `@chassisModule` library: an app composing the module
+  would never have registered it.
+- **Dependencies typed with a `dart:core` type are identified by parameter
+  name.** `String apiKey` and `String baseUrl` are two constructor
+  parameters of the generated mediator, named `apiKey` and `baseUrl`,
+  where they used to collapse into a single `string`. Construction sites
+  that passed a type-named `dart:core` argument (`string:`, `list:`, …)
+  must be updated.
+- Ambiguous dependencies fail the build: one parameter name carrying two
+  different `dart:core` types across handlers, or one handler constructor
+  taking the same type twice.
+
 ## 1.0.0
 
 First stable release — the generator behind Chassis's message-direct

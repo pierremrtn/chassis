@@ -3,8 +3,9 @@ import 'package:meta/meta_meta.dart';
 /// Annotation used to mark a class as a Chassis handler.
 ///
 /// Classes annotated with [ChassisHandler] are picked up by the code
-/// generator and registered in the constructor of the app mediator
-/// generated from the [ChassisApp] library that reaches them.
+/// generator and registered in the constructor of the app mediator: every
+/// handler declared under `lib/` of the [ChassisApp] library's package,
+/// plus the handlers of the modules it lists.
 class const ChassisHandler();
 
 /// Annotation instance to be used on handler classes.
@@ -12,9 +13,11 @@ const chassisHandler = ChassisHandler();
 
 /// Marks a command or query class as intentionally having no handler yet.
 ///
-/// The generator fails the build when a concrete message reachable from the
-/// `@ChassisApp` library has no `@chassisHandler` handler — a dispatch of
-/// that message could only throw at runtime. Annotate a message with
+/// The generator fails the build when a concrete message of the app — one
+/// declared under `lib/` of the `@ChassisApp` library's package, in a
+/// module, or in what they import from other packages — has no
+/// `@chassisHandler` handler: a dispatch of that message could only throw
+/// at runtime. Annotate a message with
 /// [unhandledMessage] to opt out while it is being written:
 ///
 /// ```dart
@@ -29,16 +32,16 @@ const unhandledMessage = UnhandledMessage();
 /// Marks a class as a Chassis module declaration.
 ///
 /// A module is a shareable package exposing handlers. Its single role is
-/// cross-package handler discovery: the generator scopes its import-graph
-/// walk to each root library's own package, so handlers living in another
-/// package are only found when that package's module class is listed in
+/// cross-package handler discovery: the generator lists the files of the
+/// app's own package only, so handlers living in another package are found
+/// when that package's module class is listed in
 /// `@ChassisApp(modules: [...])`. The module class itself generates
-/// nothing — it marks the library (and package) whose graph the app-side
-/// generator walks.
+/// nothing — it marks the library whose imports and exports the app-side
+/// generator follows, within the module's package.
 ///
-/// Convention: the annotated class must live in a library that
-/// (transitively) imports every handler of the package — typically the
-/// package barrel.
+/// The annotated class must live in a library that (transitively) imports
+/// or exports every handler of the package — typically the package barrel.
+/// The module's own build fails when a handler is left out.
 ///
 /// ```dart
 /// // package auth — lib/auth.dart
@@ -56,8 +59,8 @@ const chassisModule = ChassisModule();
 
 /// Marks a library as the Chassis composition root of an application.
 ///
-/// Annotate the library directive of a file that imports your handlers
-/// (directly or via barrels):
+/// Annotate the library directive of a dedicated file, conventionally
+/// `lib/mediator.dart`:
 ///
 /// ```dart
 /// @ChassisApp(modules: [AuthModule], mediatorName: 'AppMediator')
@@ -67,13 +70,14 @@ const chassisModule = ChassisModule();
 ///
 /// The generator creates a concrete mediator (in `<file>.chassis.dart`)
 /// that extends `Mediator` and registers every handler in its constructor:
-/// the handlers of the app's own package reachable from the annotated
-/// library, plus the handlers of each listed module. Handler dependencies
-/// become required named constructor parameters (deduplicated by type).
+/// every handler declared under `lib/` of the app's own package — imported
+/// by the annotated library or not — plus the handlers of each listed
+/// module. Handler dependencies become required named constructor
+/// parameters: one per type, or per parameter name for `dart:core` types.
 /// Dispatch messages through the inherited `run`/`read`/`watch` —
 /// middlewares always apply.
 ///
-/// The build fails when a reachable concrete command or query has no
+/// The build fails when a concrete command or query of the app has no
 /// handler (`HandlerNotRegisteredError` would be the runtime alternative);
 /// annotate such a message with [unhandledMessage] to opt out while its
 /// handler is being written.

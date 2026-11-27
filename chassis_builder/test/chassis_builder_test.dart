@@ -324,9 +324,11 @@ import 'b.dart';
       expect(mediator, contains('Repo repo2'));
     });
 
-    test('generic dependency types produce valid parameter names', () async {
-      final outputs = await generateOutputs({
-        'app|lib/app.dart': '''
+    test(
+      'a dart:core dependency is exposed under its parameter name',
+      () async {
+        final outputs = await generateOutputs({
+          'app|lib/app.dart': '''
 @ChassisApp()
 library;
 
@@ -341,10 +343,86 @@ class ItemsHandler(final List<String> seed)
   Future<int> read(ItemsQuery query) async => seed.length;
 }
 ''',
+        });
+
+        final mediator = outputs['app|lib/app.chassis.dart']!;
+        expect(mediator, contains('required List<String> seed'));
+      },
+    );
+
+    test(
+      'generic dependency identity includes arguments and nullability',
+      () async {
+        final outputs = await generateOutputs({
+          'app|lib/app.dart': '''
+@ChassisApp()
+library;
+import 'package:chassis/chassis.dart';
+
+class Repository<T> {}
+typedef IntRepository = Repository<int>;
+final class GetItemsQuery extends ReadQuery<int> {}
+
+final class ListItemsQuery extends ReadQuery<int> {}
+
+@chassisHandler
+class GetItemsHandler(
+  final Repository<int>? optional,
+  final Repository<int> integers,
+  final Repository<String> strings,
+) implements ReadHandler<GetItemsQuery, int> {
+  @override
+  Future<int> read(GetItemsQuery query) async => 1;
+}
+
+@chassisHandler
+class ListItemsHandler(final IntRepository alias)
+    implements ReadHandler<ListItemsQuery, int> {
+  @override
+  Future<int> read(ListItemsQuery query) async => 1;
+}
+''',
+        });
+
+        final mediator = outputs['app|lib/app.chassis.dart']!;
+        // The alias resolves to Repository<int>: no fourth parameter.
+        expect(RegExp(r'required ').allMatches(mediator), hasLength(3));
+        expect(mediator, matches(RegExp(r'ListItemsHandler\(\s*repository2')));
+        expect(mediator, contains('Repository<int>? repository,'));
+        expect(mediator, contains('Repository<int> repository2,'));
+        expect(mediator, contains('Repository<String> repository3,'));
+      },
+    );
+
+    test('nested generic arguments keep their library identity', () async {
+      final outputs = await generateOutputs({
+        'app|lib/a.dart': 'class Item {}',
+        'app|lib/b.dart': 'class Item {}',
+        'app|lib/app.dart': '''
+@ChassisApp()
+library;
+import 'package:chassis/chassis.dart';
+import 'a.dart' as a;
+import 'b.dart' as b;
+
+class Repository<T> {}
+final class GetItemsQuery extends ReadQuery<int> {}
+
+@chassisHandler
+class GetItemsHandler(
+  final Repository<List<a.Item>> first,
+  final Repository<List<b.Item>> second,
+) implements ReadHandler<GetItemsQuery, int> {
+  @override
+  Future<int> read(GetItemsQuery query) async => 1;
+}
+''',
       });
 
-      final mediator = outputs['app|lib/app.chassis.dart']!;
-      expect(mediator, contains('required List<String> list'));
+      expect(
+        RegExp(r'required ').allMatches(outputs['app|lib/app.chassis.dart']!),
+        hasLength(2),
+      );
     });
 
     test('named constructor dependencies are passed by name', () async {
@@ -1244,6 +1322,308 @@ class AppLoginHandler implements CommandHandler<LoginCommand, void> {
         }),
         contains('exactly one handler across'),
       );
+    });
+  });
+
+  group('dependency identity', () {
+    const twoHandlers = '''
+@ChassisApp()
+library;
+
+import 'package:chassis/chassis.dart';
+
+final class AQuery extends ReadQuery<int> {}
+
+final class BQuery extends ReadQuery<int> {}
+''';
+
+    test('dart:core dependencies are told apart by parameter name', () async {
+      final outputs = await generateOutputs({
+        'app|lib/app.dart':
+            '''
+$twoHandlers
+@chassisHandler
+class AHandler(final String apiKey, final String baseUrl)
+    implements ReadHandler<AQuery, int> {
+  @override
+  Future<int> read(AQuery query) async => 1;
+}
+
+@chassisHandler
+class BHandler({required final String tenantId, required final String apiKey})
+    implements ReadHandler<BQuery, int> {
+  @override
+  Future<int> read(BQuery query) async => 2;
+}
+''',
+      });
+
+      final mediator = outputs['app|lib/app.chassis.dart']!;
+      expect(RegExp(r'required ').allMatches(mediator), hasLength(3));
+      expect(mediator, contains('required String apiKey'));
+      expect(mediator, contains('required String baseUrl'));
+      expect(mediator, contains('required String tenantId'));
+      expect(mediator, matches(RegExp(r'AHandler\(\s*apiKey,\s*baseUrl')));
+      expect(
+        mediator,
+        matches(RegExp(r'BHandler\(\s*tenantId: tenantId,\s*apiKey: apiKey')),
+      );
+    });
+
+    test(
+      'a private dart:core parameter surfaces under its public name',
+      () async {
+        final outputs = await generateOutputs({
+          'app|lib/app.dart':
+              '''
+$twoHandlers
+@chassisHandler
+class AHandler(final String _apiKey) implements ReadHandler<AQuery, int> {
+  @override
+  Future<int> read(AQuery query) async => _apiKey.length;
+}
+
+@chassisHandler
+class BHandler(final String apiKey) implements ReadHandler<BQuery, int> {
+  @override
+  Future<int> read(BQuery query) async => apiKey.length;
+}
+''',
+        });
+
+        final mediator = outputs['app|lib/app.chassis.dart']!;
+        expect(RegExp(r'required ').allMatches(mediator), hasLength(1));
+        expect(mediator, contains('required String apiKey'));
+        expect(mediator, isNot(contains('_apiKey')));
+      },
+    );
+
+    test('fails when one name carries two dart:core types', () async {
+      expectBuildFailure(
+        await generate({
+          'app|lib/app.dart':
+              '''
+$twoHandlers
+@chassisHandler
+class AHandler(final int timeout) implements ReadHandler<AQuery, int> {
+  @override
+  Future<int> read(AQuery query) async => timeout;
+}
+
+@chassisHandler
+class BHandler(final Duration timeout) implements ReadHandler<BQuery, int> {
+  @override
+  Future<int> read(BQuery query) async => timeout.inSeconds;
+}
+''',
+        }),
+        allOf(
+          contains('`timeout`'),
+          contains('AHandler'),
+          contains('BHandler'),
+          contains('one name, one value'),
+        ),
+      );
+    });
+
+    test('fails when a handler takes the same type twice', () async {
+      expectBuildFailure(
+        await generate({
+          'app|lib/app.dart':
+              '''
+$twoHandlers
+class Database {}
+
+@chassisHandler
+class AHandler(final Database primary, final Database replica)
+    implements ReadHandler<AQuery, int> {
+  @override
+  Future<int> read(AQuery query) async => 1;
+}
+
+@chassisHandler
+class BHandler() implements ReadHandler<BQuery, int> {
+  @override
+  Future<int> read(BQuery query) async => 2;
+}
+''',
+        }),
+        allOf(
+          contains('`primary`'),
+          contains('`replica`'),
+          contains('both typed `Database`'),
+        ),
+      );
+    });
+
+    test('a type-derived name steps aside for a named dependency', () async {
+      final outputs = await generateOutputs({
+        'app|lib/app.dart':
+            '''
+$twoHandlers
+class Clock {}
+
+@chassisHandler
+class AHandler(final Clock time) implements ReadHandler<AQuery, int> {
+  @override
+  Future<int> read(AQuery query) async => 1;
+}
+
+@chassisHandler
+class BHandler(final String clock) implements ReadHandler<BQuery, int> {
+  @override
+  Future<int> read(BQuery query) async => clock.length;
+}
+''',
+      });
+
+      final mediator = outputs['app|lib/app.chassis.dart']!;
+      expect(mediator, contains('required String clock'));
+      expect(mediator, contains('Clock clock2'));
+    });
+  });
+
+  group('whole-package discovery', () {
+    const app = '''
+@ChassisApp()
+library;
+
+import 'package:chassis/chassis.dart';
+''';
+
+    const pingFeature = '''
+import 'package:chassis/chassis.dart';
+
+final class PingQuery extends ReadQuery<int> {}
+
+@chassisHandler
+class PingHandler() implements ReadHandler<PingQuery, int> {
+  @override
+  Future<int> read(PingQuery query) async => 1;
+}
+''';
+
+    test(
+      'registers a handler the @ChassisApp library does not import',
+      () async {
+        final outputs = await generateOutputs({
+          'app|lib/app.dart': app,
+          'app|lib/features/ping/ping.dart': pingFeature,
+        });
+
+        expect(
+          outputs['app|lib/app.chassis.dart'],
+          contains('registerQueryHandler'),
+        );
+        expect(outputs['app|lib/app.chassis.dart'], contains('PingHandler()'));
+      },
+    );
+
+    test('fails on an orphan message only presentation code imports', () async {
+      expectBuildFailure(
+        await generate({
+          'app|lib/app.dart': app,
+          'app|lib/features/ping/ping.dart': pingFeature,
+          'app|lib/features/export/export_data_command.dart': '''
+import 'package:chassis/chassis.dart';
+
+final class ExportDataCommand extends Command<void> {}
+''',
+          'app|lib/features/export/export_view_model.dart': '''
+import 'export_data_command.dart';
+
+Object dispatched() => ExportDataCommand();
+''',
+        }),
+        allOf(
+          contains('No handler is registered'),
+          contains('ExportDataCommand'),
+        ),
+      );
+    });
+
+    test('a generated mediator of an earlier build is not scanned', () async {
+      final outputs = await generateOutputs({
+        'app|lib/app.dart': app,
+        'app|lib/features/ping/ping.dart': pingFeature,
+        // Stale output still on disk: reading it would be reading our own
+        // output, and its mediator class is not a handler anyway.
+        'app|lib/old.chassis.dart': '''
+import 'package:chassis/chassis.dart';
+
+class OldMediator extends Mediator {}
+''',
+      });
+
+      expect(outputs['app|lib/app.chassis.dart'], contains('PingHandler()'));
+    });
+
+    test('fails the module build when a handler of the package is not '
+        'reachable from the module library', () async {
+      expectBuildFailure(
+        await generate({
+          'auth|lib/src/ping.dart': pingFeature,
+          'auth|lib/src/forgotten.dart': '''
+import 'package:chassis/chassis.dart';
+
+final class ForgottenQuery extends ReadQuery<int> {}
+
+@chassisHandler
+class ForgottenHandler() implements ReadHandler<ForgottenQuery, int> {
+  @override
+  Future<int> read(ForgottenQuery query) async => 3;
+}
+''',
+          'auth|lib/auth.dart': '''
+import 'package:chassis/chassis.dart';
+
+export 'src/ping.dart';
+
+@chassisModule
+final class AuthModule {}
+''',
+        }, rootPackage: 'auth'),
+        allOf(
+          contains('does not reach every @chassisHandler'),
+          contains('ForgottenHandler'),
+          isNot(contains('PingHandler')),
+        ),
+      );
+    });
+
+    test('two modules of one package may split its handlers', () async {
+      final result = await generate({
+        'auth|lib/src/ping.dart': pingFeature,
+        'auth|lib/src/other.dart': '''
+import 'package:chassis/chassis.dart';
+
+final class OtherQuery extends ReadQuery<int> {}
+
+@chassisHandler
+class OtherHandler() implements ReadHandler<OtherQuery, int> {
+  @override
+  Future<int> read(OtherQuery query) async => 3;
+}
+''',
+        'auth|lib/ping_module.dart': '''
+import 'package:chassis/chassis.dart';
+
+export 'src/ping.dart';
+
+@chassisModule
+final class PingModule {}
+''',
+        'auth|lib/other_module.dart': '''
+import 'package:chassis/chassis.dart';
+
+export 'src/other.dart';
+
+@chassisModule
+final class OtherModule {}
+''',
+      }, rootPackage: 'auth');
+
+      expect(result.succeeded, isTrue, reason: result.errors);
     });
   });
 }
