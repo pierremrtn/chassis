@@ -1,10 +1,10 @@
-import 'package:chassis_telemetry/src/query/describe.dart';
-import 'package:chassis_telemetry/src/query/diff.dart';
-import 'package:chassis_telemetry/src/query/projections.dart';
-import 'package:chassis_telemetry/src/query/session_model.dart';
-import 'package:chassis_telemetry/src/query/static_map.dart';
-import 'package:chassis_telemetry/src/query/value.dart';
-import 'package:chassis_telemetry/src/trace/trace.dart';
+import 'package:chassis_trace/src/query/describe.dart';
+import 'package:chassis_trace/src/query/diff.dart';
+import 'package:chassis_trace/src/query/projections.dart';
+import 'package:chassis_trace/src/query/session_model.dart';
+import 'package:chassis_trace/src/query/static_map.dart';
+import 'package:chassis_trace/src/query/value.dart';
+import 'package:chassis_trace/src/trace/trace.dart';
 
 // Compact text renderings of the projections — one line per event, short
 // lines, no raw JSON — for a terminal and for an agent's context budget.

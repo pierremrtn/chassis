@@ -1,7 +1,7 @@
 import 'dart:collection';
 
-import 'package:chassis_telemetry/src/sinks/sink.dart';
-import 'package:chassis_telemetry/src/trace/trace.dart';
+import 'package:chassis_trace/src/sinks/sink.dart';
+import 'package:chassis_trace/src/trace/trace.dart';
 
 /// A bounded in-memory ring buffer of the most recent events.
 ///

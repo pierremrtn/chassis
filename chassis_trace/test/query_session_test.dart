@@ -3,8 +3,8 @@
 // incremental path.
 import 'dart:io';
 
-import 'package:chassis_telemetry/trace.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:chassis_trace/chassis_trace.dart';
+import 'package:test/test.dart';
 
 Trace loadFixture() => TraceCodec.decode(
   File('test/fixtures/sample.chassis-trace.json').readAsStringSync(),

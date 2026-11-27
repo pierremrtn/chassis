@@ -37,7 +37,8 @@
         "debug": { "type": "boolean" },
         "recorder": { "type": "string", "description": "Producer, e.g. `chassis_telemetry 0.1.0`." },
         "labels": { "type": "object", "additionalProperties": { "type": "string" } },
-        "handlers": { "type": "array", "items": { "$ref": "#/$defs/TraceHandler" } }
+        "handlers": { "type": "array", "items": { "$ref": "#/$defs/TraceHandler" } },
+        "staticMap": { "type": "object", "description": "Optional chassis-map document for this build, sent at initialization and retained with the session. See chassis_builder/MAP_FORMAT.md.", "additionalProperties": true }
       }
     },
     "TraceHandler": {

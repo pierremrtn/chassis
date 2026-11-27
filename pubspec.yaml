@@ -11,5 +11,6 @@ workspace:
   - chassis_builder/example
   - chassis_builder/example_auth
   - chassis_lint
+  - chassis_trace
   - chassis_telemetry
   - chassis_devtools

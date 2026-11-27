@@ -1,4 +1,4 @@
-// Generates src/trace/types.gen.ts from chassis_telemetry/trace.schema.json.
+// Generates src/trace/types.gen.ts from chassis_trace/trace.schema.json.
 // "Two languages, one contract, one generator": the Dart side owns the
 // schema; the viewer's types are derived, never hand-written.
 //
@@ -10,12 +10,12 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const schemaPath = resolve(here, '../../chassis_telemetry/trace.schema.json')
+const schemaPath = resolve(here, '../../chassis_trace/trace.schema.json')
 const outPath = resolve(here, '../src/trace/types.gen.ts')
 
 const schema = JSON.parse(readFileSync(schemaPath, 'utf8'))
 const banner = `/* eslint-disable */
-// GENERATED from chassis_telemetry/trace.schema.json — do not edit.
+// GENERATED from chassis_trace/trace.schema.json — do not edit.
 // Regenerate with \`npm run gen:types\`.
 `
 let ts = await compile(schema, 'TraceDocument', {

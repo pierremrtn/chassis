@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Move trace types, sinks, codecs, and queries to the Dart-only `chassis_trace`
+  package. Existing public imports continue to re-export the same APIs.
+
 ## 0.1.0
 
 - Initial release: `TelemetryRecorder` (the `ChassisTelemetry`

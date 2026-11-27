@@ -1,7 +1,7 @@
 // Port of the viewer's diff tests (`model/session.test.ts` › diff) plus
 // `valueAt`.
-import 'package:chassis_telemetry/trace.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:chassis_trace/chassis_trace.dart';
+import 'package:test/test.dart';
 
 void main() {
   test('finds changed, added, and removed paths', () {

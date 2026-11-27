@@ -1,8 +1,8 @@
-import 'package:chassis_telemetry/src/query/describe.dart';
-import 'package:chassis_telemetry/src/query/diff.dart';
-import 'package:chassis_telemetry/src/query/session_model.dart';
-import 'package:chassis_telemetry/src/query/value.dart';
-import 'package:chassis_telemetry/src/trace/trace.dart';
+import 'package:chassis_trace/src/query/describe.dart';
+import 'package:chassis_trace/src/query/diff.dart';
+import 'package:chassis_trace/src/query/session_model.dart';
+import 'package:chassis_trace/src/query/value.dart';
+import 'package:chassis_trace/src/trace/trace.dart';
 
 // The projections an agent (or a human at the terminal) asks for, each a
 // compact answer to one question: what happened in this session, which

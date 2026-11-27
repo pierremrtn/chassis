@@ -1,4 +1,4 @@
-// Validates a trace document against chassis_telemetry/trace.schema.json.
+// Validates a trace document against chassis_trace/trace.schema.json.
 //   node scripts/validate-trace.mjs path/to/trace.chassis-trace.json
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const schema = JSON.parse(readFileSync(resolve(here, '../../chassis_telemetry/trace.schema.json'), 'utf8'))
+const schema = JSON.parse(readFileSync(resolve(here, '../../chassis_trace/trace.schema.json'), 'utf8'))
 const file = process.argv[2]
 if (!file) {
   console.error('usage: validate-trace.mjs <trace.json>')

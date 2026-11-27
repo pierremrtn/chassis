@@ -15,8 +15,8 @@
 /// sinks. [Telemetry.log] records custom events from anywhere.
 ///
 /// The trace format is the contract: see `TRACE_FORMAT.md` and
-/// `trace.schema.json` at the package root. Tools that only read or write
-/// traces (no Flutter) import `package:chassis_telemetry/trace.dart`.
+/// `trace.schema.json` in the `chassis_trace` package. Dart-only tools import
+/// `package:chassis_trace/chassis_trace.dart`; this library re-exports it.
 library;
 
 export 'src/recorder.dart';

@@ -1,7 +1,7 @@
-import 'package:chassis_telemetry/src/query/diff.dart';
-import 'package:chassis_telemetry/src/query/session_model.dart';
-import 'package:chassis_telemetry/src/query/value.dart';
-import 'package:chassis_telemetry/src/trace/trace.dart';
+import 'package:chassis_trace/src/query/diff.dart';
+import 'package:chassis_trace/src/query/session_model.dart';
+import 'package:chassis_trace/src/query/value.dart';
+import 'package:chassis_trace/src/trace/trace.dart';
 
 /// The human description of an event — what the viewer's event table shows
 /// on a row, and what the query CLI prints on a line.

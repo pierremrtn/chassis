@@ -2,5 +2,5 @@ node_modules
 dist
 *.local
 .DS_Store
-# copied from chassis_telemetry/test/fixtures by scripts/sync-sample.mjs
+# copied from chassis_trace/test/fixtures by scripts/sync-sample.mjs
 public/sample.chassis-trace.json

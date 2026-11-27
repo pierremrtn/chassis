@@ -1,4 +1,4 @@
-import 'package:chassis_telemetry/src/query/value.dart';
+import 'package:chassis_trace/src/query/value.dart';
 
 /// How a path differs between two values.
 enum DiffKind { changed, added, removed }

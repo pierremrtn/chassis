@@ -12,7 +12,7 @@
     "test": "vitest run",
     "gen:types": "node scripts/gen-types.mjs",
     "check:types-fresh": "node scripts/gen-types.mjs --check",
-    "validate:fixture": "node scripts/validate-trace.mjs ../chassis_telemetry/test/fixtures/sample.chassis-trace.json",
+    "validate:fixture": "node scripts/validate-trace.mjs ../chassis_trace/test/fixtures/sample.chassis-trace.json",
     "sync:sample": "node scripts/sync-sample.mjs",
     "predev": "node scripts/sync-sample.mjs",
     "prebuild": "node scripts/sync-sample.mjs"

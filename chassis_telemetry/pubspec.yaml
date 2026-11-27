@@ -18,6 +18,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  chassis_trace: ^0.1.0
   chassis: ^1.0.0
   chassis_flutter: ^1.0.0
   meta: ^1.16.0

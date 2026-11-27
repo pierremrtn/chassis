@@ -1,0 +1,5 @@
+# Explicit rules also apply when publishing the prepared copy under build/.
+.dart_tool/
+build/
+pubspec.lock
+pubspec_overrides.yaml

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:chassis_telemetry/chassis_telemetry.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:chassis_trace/chassis_trace.dart';
+import 'package:test/test.dart';
 
 void main() {
   final header = TraceHeader(
@@ -14,6 +14,13 @@ void main() {
     debug: true,
     recorder: 'chassis_telemetry 0.1.0',
     labels: const {'build': '412'},
+    staticMap: const {
+      'format': 'chassis-map',
+      'version': 1,
+      'package': 'evolveme',
+      'nodes': [],
+      'edges': [],
+    },
     handlers: const [
       TraceHandler(
         message: 'LogMealCommand',

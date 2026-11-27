@@ -1,4 +1,4 @@
-import 'package:chassis_telemetry/src/query/session_model.dart';
+import 'package:chassis_trace/src/query/session_model.dart';
 
 // The architectural graph: nodes (ViewModels, messages, handlers, ports,
 // implementations) and typed edges, each with a provenance — `inferred`
@@ -324,6 +324,7 @@ class const Graph({
 /// when it exists but lacks them, and — with no static map at all —
 /// `confirmed` (observed is real; there is nothing to contradict).
 Graph buildGraph(SessionModel? model, StaticMap? staticMap) {
+  staticMap ??= sessionStaticMap(model);
   final nodes = <String, GraphNode>{};
   final edges = <String, GraphEdge>{};
   final stats = <String, NodeStats>{};
@@ -441,4 +442,18 @@ Graph buildGraph(SessionModel? model, StaticMap? staticMap) {
     features: features,
     hasStaticMap: staticMap != null,
   );
+}
+
+/// The map carried by this session's initialization header. Unknown map
+/// versions are ignored so the runtime trace remains readable.
+StaticMap? sessionStaticMap(SessionModel? model) {
+  final json = model?.header.staticMap;
+  if (json == null) return null;
+  try {
+    return StaticMap.fromJson(json);
+  } on FormatException {
+    return null;
+  } on TypeError {
+    return null;
+  }
 }

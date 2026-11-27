@@ -34,6 +34,8 @@ dev_dependencies:
 # chassis_flutter and chassis_builder depend on chassis from pub; inside this
 # repo they must all resolve to the local sources.
 dependency_overrides:
+  chassis_trace:
+    path: ../../chassis_trace
   chassis:
     path: ../../chassis
   chassis_flutter:

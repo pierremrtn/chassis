@@ -1,8 +1,8 @@
 // Text renderings: short goldens on the sample trace.
 import 'dart:io';
 
-import 'package:chassis_telemetry/trace.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:chassis_trace/chassis_trace.dart';
+import 'package:test/test.dart';
 
 void main() {
   final trace = TraceCodec.decode(

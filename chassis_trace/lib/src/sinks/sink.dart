@@ -1,4 +1,4 @@
-import 'package:chassis_telemetry/src/trace/trace.dart';
+import 'package:chassis_trace/src/trace/trace.dart';
 
 /// Destination of a recorder's events. A sink receives the session header
 /// once, then every event in [TraceEvent.seq] order, then [close].

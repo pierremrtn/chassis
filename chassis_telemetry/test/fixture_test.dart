@@ -5,7 +5,7 @@
 //
 //   UPDATE_FIXTURES=1 flutter test test/fixture_test.dart
 //
-// writes `test/fixtures/sample.chassis-trace.json`. Without the variable,
+// writes `../chassis_trace/test/fixtures/sample.chassis-trace.json`. Without the variable,
 // the test checks the committed fixture still decodes and matches the
 // scenario's event sequence (timestamps aside).
 import 'dart:async';
@@ -508,7 +508,9 @@ List<String> summary(Trace trace) => [
 ];
 
 void main() {
-  final fixture = File('test/fixtures/sample.chassis-trace.json');
+  final fixture = File(
+    '../chassis_trace/test/fixtures/sample.chassis-trace.json',
+  );
 
   test('the scenario records the expected flows', () async {
     final trace = await recordScenario();

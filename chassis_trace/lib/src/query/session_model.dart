@@ -1,5 +1,5 @@
-import 'package:chassis_telemetry/src/query/value.dart';
-import 'package:chassis_telemetry/src/trace/trace.dart';
+import 'package:chassis_trace/src/query/value.dart';
+import 'package:chassis_trace/src/trace/trace.dart';
 
 /// The kind of a flow: a command run, a read, or a watch subscription.
 enum FlowKind {

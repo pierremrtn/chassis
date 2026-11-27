@@ -1,5 +1,5 @@
 /* eslint-disable */
-// GENERATED from chassis_telemetry/trace.schema.json — do not edit.
+// GENERATED from chassis_trace/trace.schema.json — do not edit.
 // Regenerate with `npm run gen:types`.
 
 export type HandlerKind = 'command' | 'read' | 'watch'
@@ -71,6 +71,12 @@ export interface TraceSession {
     [k: string]: string
   }
   handlers: TraceHandler[]
+  /**
+   * Optional chassis-map document for this build, sent at initialization and retained with the session. See chassis_builder/MAP_FORMAT.md.
+   */
+  staticMap?: {
+    [k: string]: unknown
+  }
 }
 /**
  * One entry of the mediator's handler registry.

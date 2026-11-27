@@ -120,6 +120,11 @@ class const TraceHeader({
   /// The mediator's handler registry at installation — lets a viewer name
   /// the handler behind every dispatch without the static map.
   final List<TraceHandler> handlers = const [],
+
+  /// The generated `chassis-map` document for this build. Sent with the
+  /// session header and retained in recordings, independently of the
+  /// viewer server's working directory. Optional for older producers.
+  final Map<String, Object?>? staticMap,
 }) {
   factory TraceHeader.fromJson(Map<String, Object?> json) => TraceHeader(
     id: json['id'] as String,
@@ -138,6 +143,7 @@ class const TraceHeader({
       for (final h in (json['handlers'] as List?) ?? const [])
         TraceHandler.fromJson((h as Map).cast<String, Object?>()),
     ],
+    staticMap: (json['staticMap'] as Map?)?.cast<String, Object?>(),
   );
 
   Map<String, Object?> toJson() => {
@@ -151,6 +157,7 @@ class const TraceHeader({
     if (recorder != null) 'recorder': recorder,
     if (labels.isNotEmpty) 'labels': labels,
     'handlers': [for (final h in handlers) h.toJson()],
+    if (staticMap != null) 'staticMap': staticMap,
   };
 
   /// Copies this header with another handler registry.
@@ -165,6 +172,7 @@ class const TraceHeader({
     recorder: recorder,
     labels: labels,
     handlers: handlers,
+    staticMap: staticMap,
   );
 }
 

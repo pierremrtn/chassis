@@ -3,8 +3,7 @@ import 'dart:ui' show ErrorCallback, PlatformDispatcher;
 
 import 'package:chassis_flutter/chassis_flutter.dart';
 import 'package:chassis_telemetry/src/encoding/value_encoder.dart';
-import 'package:chassis_telemetry/src/sinks/sink.dart';
-import 'package:chassis_telemetry/src/trace/trace.dart';
+import 'package:chassis_trace/chassis_trace.dart';
 import 'package:flutter/foundation.dart';
 
 /// Version of this package, written in the trace header as the recorder.
