@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Generate `lib/chassis_map.g.dart` alongside the JSON map, exporting a
+  constant that apps can pass to `TelemetryRecorder.staticMap`.
 - Deduplicate dependencies by their complete resolved type, preserving
   generic arguments, library identity and nullability, including nested
   generics and aliases.

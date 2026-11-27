@@ -18,10 +18,29 @@ targets:
         enabled: true
 ```
 
-`dart run build_runner build` then writes `chassis_map.json` at the package
-root. Commit it like generated code (it is deterministic: sorted nodes and
-edges); `dart run chassis_devtools:viewer` serves it from the current
-directory, or pass `--map path/to/chassis_map.json`.
+`dart run build_runner build` writes `chassis_map.json` at the package
+root and the same map as a Dart constant in `lib/chassis_map.g.dart`.
+Commit both deterministic outputs and regenerate them when wiring changes.
+
+Pass the constant to the recorder in debug builds:
+
+```dart
+import 'package:my_app/chassis_map.g.dart';
+
+final telemetry = TelemetryRecorder(
+  sinks: [if (kDebugMode) LiveSink.localhost()],
+  staticMap: kDebugMode ? chassisMap : null,
+);
+```
+
+The map travels in the session's initialization header over WebSocket and
+stays in saved traces. Each connected app carries its own map; the viewer
+can be launched from any directory where the CLI is available. No Flutter
+asset declaration or runtime filesystem access is needed, including on web.
+
+For older apps and standalone inspection, the viewer still discovers
+`./chassis_map.json`, accepts `--map path/to/chassis_map.json`, and allows
+manual import. An embedded session map takes precedence over that fallback.
 
 ## Document
 

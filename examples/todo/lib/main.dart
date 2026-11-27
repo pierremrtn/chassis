@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:todo_app/infrastructure/in_memory_todo_repository.dart';
+import 'package:todo_app/chassis_map.g.dart';
 import 'package:todo_app/mediator.dart';
 import 'package:todo_app/presentation/todo_screen.dart';
 
@@ -15,6 +16,7 @@ void main() {
   // events in memory either way.
   final telemetry = TelemetryRecorder(
     sinks: [MemorySink(), if (kDebugMode) LiveSink.localhost()],
+    staticMap: kDebugMode ? chassisMap : null,
     app: 'todo',
     environment: kDebugMode ? 'debug' : 'release',
   );

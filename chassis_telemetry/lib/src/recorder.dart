@@ -54,6 +54,7 @@ final class TelemetryRecorder extends ChassisTelemetry {
     String? platform,
     bool? debug,
     Map<String, String> labels = const {},
+    Map<String, Object?>? staticMap,
     bool captureUncaughtErrors = true,
     this.errorRepeatWindow = const Duration(seconds: 1),
   }) : _sinks = List.unmodifiable(sinks),
@@ -67,6 +68,7 @@ final class TelemetryRecorder extends ChassisTelemetry {
          debug: debug ?? kDebugMode,
          recorder: 'chassis_telemetry $chassisTelemetryVersion',
          labels: labels,
+         staticMap: staticMap,
        ) {
     Telemetry._active = this;
     if (captureUncaughtErrors) _capture = _UncaughtErrorCapture(this);

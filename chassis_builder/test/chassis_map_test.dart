@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:build/build.dart';
 import 'package:build_test/build_test.dart';
@@ -10,6 +11,7 @@ import 'package:test/test.dart';
 Future<Map<String, Object?>> buildMap(
   Map<String, String> sources, {
   String rootPackage = 'app',
+  bool verifyDart = false,
 }) async {
   final readerWriter = TestReaderWriter(rootPackage: rootPackage);
   await readerWriter.testing.loadIsolateSources();
@@ -18,8 +20,30 @@ Future<Map<String, Object?>> buildMap(
     sources,
     rootPackage: rootPackage,
     readerWriter: readerWriter,
+    flattenOutput: true,
   );
   expect(result.succeeded, isTrue, reason: result.errors.join('\n'));
+  if (verifyDart) {
+    final generated = result.readerWriter.testing.readString(
+      AssetId(rootPackage, 'lib/chassis_map.g.dart'),
+    );
+    final tmp = Directory.systemTemp.createTempSync('chassis_map_constant');
+    try {
+      final probe = File('${tmp.path}/probe.dart')
+        ..writeAsStringSync(
+          "import 'dart:convert';\n$generated\n"
+          'void main() => print(jsonEncode(chassisMap));\n',
+        );
+      final run = await Process.run(Platform.resolvedExecutable, [probe.path]);
+      expect(run.exitCode, 0, reason: '${run.stderr}');
+      final json = result.readerWriter.testing.readString(
+        AssetId(rootPackage, 'chassis_map.json'),
+      );
+      expect(jsonDecode(run.stdout as String), jsonDecode(json));
+    } finally {
+      tmp.deleteSync(recursive: true);
+    }
+  }
   for (final id in result.readerWriter.testing.assets) {
     if (id.package != rootPackage) continue;
     if (!id.path.endsWith('chassis_map.json')) continue;
@@ -121,7 +145,7 @@ void main() {
     late List<Map<String, Object?>> edges;
 
     setUpAll(() async {
-      map = await buildMap(journalSources);
+      map = await buildMap(journalSources, verifyDart: true);
       nodes = (map['nodes'] as List).cast<Map<String, Object?>>();
       edges = (map['edges'] as List).cast<Map<String, Object?>>();
     });
@@ -139,6 +163,21 @@ void main() {
       expect(map['version'], chassisMapFormatVersion);
       expect(map['package'], 'app');
     });
+
+    test(
+      'the importable constant preserves dollar signs in source names',
+      () async {
+        await buildMap({
+          'chassis_flutter|lib/chassis_flutter.dart': chassisFlutterStub,
+          r'app|lib/cash$view_model.dart': r'''
+import 'package:chassis_flutter/chassis_flutter.dart';
+class Cash$ViewModel extends ViewModel<int, Never> {
+  Cash$ViewModel() : super(0);
+}
+''',
+        }, verifyDart: true);
+      },
+    );
 
     test('finds ViewModels with their state and event types', () {
       final vm = node('vm:JournalViewModel');

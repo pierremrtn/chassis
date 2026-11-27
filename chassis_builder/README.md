@@ -8,7 +8,7 @@ Code generation for **[Chassis](https://pub.dev/packages/chassis)**, an opiniona
 * **`@chassisHandler`** — marks a handler for discovery; the generated mediator instantiates and registers it
 * **`@ChassisApp`** — on the composition root's library directive (`@ChassisApp(...) library;`), generates the app mediator
 * **`@chassisModule`** — cross-package handler discovery only: lets `@ChassisApp(modules: [...])` find the handlers of a shared package; generates nothing itself
-* **`chassis_map`** (opt-in builder) — writes `chassis_map.json`, the static architectural map of the app (ViewModels, messages, handlers, ports, implementations and their edges) that the chassis viewer renders and overlays the runtime trace on — see [MAP_FORMAT.md](MAP_FORMAT.md)
+* **`chassis_map`** (opt-in builder) — writes `chassis_map.json` and an importable `chassisMap` constant in `lib/chassis_map.g.dart`, the static architectural map of the app (ViewModels, messages, handlers, ports, implementations and their edges) that the chassis viewer renders and overlays the runtime trace on — see [MAP_FORMAT.md](MAP_FORMAT.md)
 
 The generated mediator is a single class with a registration-only constructor: handler dependencies are deduplicated into required named parameters — one per type, or per parameter name for `dart:core` types such as `String` — and no per-message methods are generated. Dispatch goes through the inherited `run`/`read`/`watch`, so middlewares always apply and ViewModels depend only on message types:
 

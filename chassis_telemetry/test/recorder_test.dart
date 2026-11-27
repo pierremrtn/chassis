@@ -122,6 +122,13 @@ void main() {
       device: 'vm',
       platform: 'test',
       debug: true,
+      staticMap: const {
+        'format': 'chassis-map',
+        'version': 1,
+        'package': 'probe',
+        'nodes': [],
+        'edges': [],
+      },
     );
     Chassis.initialize(mediator, telemetry: recorder);
   });
@@ -142,6 +149,8 @@ void main() {
       expect(header.device, 'vm');
       expect(header.platform, 'test');
       expect(header.debug, isTrue);
+      expect(header.staticMap?['package'], 'probe');
+      expect(sink.starts, 1); // Map and registry share the initialization.
       expect(header.recorder, 'chassis_telemetry $chassisTelemetryVersion');
       expect(header.handlers, [
         const TraceHandler(

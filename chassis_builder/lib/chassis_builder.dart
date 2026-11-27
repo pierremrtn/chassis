@@ -21,6 +21,7 @@ Builder chassisBuilder(BuilderOptions options) => LibraryBuilder(
       '// ignore_for_file: implementation_imports\n',
 );
 
-/// Builder factory for the static architectural map (`chassis_map.json`),
+/// Builder factory for the static architectural map (`chassis_map.json`
+/// and the importable `lib/chassis_map.g.dart` constant),
 /// consumed by the chassis viewer. Opt-in — see [ChassisMapBuilder].
 Builder chassisMapBuilder(BuilderOptions options) => const ChassisMapBuilder();

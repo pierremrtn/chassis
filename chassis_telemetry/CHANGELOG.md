@@ -4,6 +4,8 @@
 
 - Move trace types, sinks, codecs, and queries to the Dart-only `chassis_trace`
   package. Existing public imports continue to re-export the same APIs.
+- Add optional `staticMap` session metadata to `TelemetryRecorder` and
+  `TraceHeader`; preserve it in both trace formats and use it in query graphs.
 
 ## 0.1.0
 
