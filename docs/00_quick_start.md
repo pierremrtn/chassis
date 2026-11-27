@@ -36,6 +36,15 @@ dart run chassis:install_skills
 
 This symlinks each skill from the resolved chassis package (in your local pub cache) into `.claude/skills/`, so the skills always match the chassis version the project pins — re-run the command after upgrading chassis. Pass a target directory for other agents, or `--copy` to copy instead of symlinking.
 
+### Enable the development tools
+
+Once the app runs, [set up telemetry and the viewer](07_telemetry.md) to inspect
+dispatches, state diffs, and errors. The [query CLI](08_agent_debugging.md) gives
+coding agents access to the same trace. [Enable the linter](09_linting.md) to
+catch architecture mistakes in the editor and CI. The repository's
+[todo example](https://github.com/pierremrtn/chassis/tree/main/examples/todo)
+already includes all three.
+
 ## The Todo List Example
 
 ### Project Layout
@@ -277,13 +286,11 @@ library;
 
 import 'package:chassis/chassis.dart';
 
-// The generator collects every @chassisHandler reachable from this
-// library's imports — this import is what makes the handlers visible.
-import 'package:todo_app/application/todo_handlers.dart';
-
 // Re-export the generated mediator so main.dart imports only this file.
 export 'package:todo_app/mediator.chassis.dart';
 ```
+
+There is nothing to import here: the generator scans every library under `lib/` and registers each `@chassisHandler` class it finds, wherever it lives.
 
 Then run the generator:
 
@@ -310,7 +317,7 @@ class AppMediator extends _i1.Mediator {
 }
 ```
 
-The constructor is the entire generated API — and it doubles as the application's dependency manifest: the generator collects the dependencies of all handlers, deduplicates them, and requires each one as a named parameter. There are no per-message methods; dispatch happens with the message objects themselves, through the `run`/`read`/`watch` the class inherits from `Mediator`, so middleware always applies. The generator also enforces completeness: a concrete Command or Query reachable from the `@ChassisApp` import graph with no handler fails the build — annotate the message `@unhandledMessage` to opt out while its handler is still being written.
+The constructor is the entire generated API — and it doubles as the application's dependency manifest: the generator collects the dependencies of all handlers, deduplicates them, and requires each one as a named parameter. There are no per-message methods; dispatch happens with the message objects themselves, through the `run`/`read`/`watch` the class inherits from `Mediator`, so middleware always applies. The generator also enforces completeness: a concrete Command or Query declared anywhere under `lib/` with no handler fails the build — annotate the message `@unhandledMessage` to opt out while its handler is still being written.
 
 Wiring mistakes — a missing dependency, a message without a handler, two handlers for the same message — surface at build time, not at runtime. See [Code Generation](03_code_generation.md) for the full guarantees and the module system that shares handlers across applications.
 
@@ -598,7 +605,7 @@ void main() {
 }
 ```
 
-Notice how narrow each file's knowledge is: `lib/mediator.dart` declares *what exists* (the `@ChassisApp` graph of handlers), `main.dart` decides *what's real* (which repository implementation backs them), and the presentation layer knows neither — it imports message types and nothing else. The import graph stays strictly one-way: `main.dart` → screens → ViewModels → messages → domain, with infrastructure attached only at the root.
+Notice how narrow each file's knowledge is: `lib/mediator.dart` marks *where the wiring is generated* (the `@ChassisApp` composition root), `main.dart` decides *what's real* (which repository implementation backs them), and the presentation layer knows neither — it imports message types and nothing else. The import graph stays strictly one-way: `main.dart` → screens → ViewModels → messages → domain, with infrastructure attached only at the root.
 
 Run the app:
 

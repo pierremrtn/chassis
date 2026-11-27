@@ -12,13 +12,20 @@ Chassis is built for the AI era. Its strictness naturally acts as rails for codi
 
 ## Overview
 
-Chassis combines MVVM, command-query separation, and the mediator pattern. It consists of three packages:
+Chassis combines MVVM, command-query separation, and the mediator pattern. Its three core packages are:
 
 * **[chassis](https://pub.dev/packages/chassis)** — pure Dart primitives: commands, queries, handlers, and the mediator
 * **[chassis_flutter](https://pub.dev/packages/chassis_flutter)** — a powerful ViewModel class and reactive widgets to connect your business logic to the widget tree
 * **[chassis_builder](https://pub.dev/packages/chassis_builder)** — generates the app mediator and verifies at build time that every message has a handler
 
-Around them: **[chassis_telemetry](https://pub.dev/packages/chassis_telemetry)** and **[chassis_devtools](https://pub.dev/packages/chassis_devtools)** record every dispatch and state change as a trace, show the app live — map, timeline, inspector — in the chassis viewer, and answer a coding agent's questions about it in the terminal (`dart run chassis_devtools:query`; see [Telemetry & the viewer](07_telemetry.md)). **[chassis_lint](https://github.com/pierremrtn/chassis/tree/main/chassis_lint)** enforces the doctrine rules in the analyzer.
+The same structure makes the app observable and gives coding agents a way to investigate failures:
+
+| Tool | What it gives you |
+|---|---|
+| **[chassis_telemetry](07_telemetry.md)** | Typed traces of dispatches, policy decisions, results, state changes, watch streams, and uncaught errors |
+| **[Chassis viewer](07_telemetry.md#inspect-a-session)** | An architecture map, timeline, event inspector, and before/after state diffs for live apps and recordings |
+| **[Query CLI](08_agent_debugging.md)** | The same evidence in the terminal: locate a failing flow, inspect its state, and find its source file |
+| **[chassis_lint](09_linting.md)** | Twenty-three analyzer rules that catch architecture mistakes in the editor and CI |
 
 New here? Start with the **[Quick Start](00_quick_start.md)** — a complete todo app in 15 minutes. Then dive into the guides:
 
@@ -28,7 +35,9 @@ New here? Start with the **[Quick Start](00_quick_start.md)** — a complete tod
 * **[UI Integration](04_ui_integration.md)** — ViewModels, dispatching messages, rendering `Async<T>`, and one-time events
 * **[Hard Cases](05_hard_cases.md)** — optimistic UI, deduplicating watch subscriptions, paginated lists, and what `restartable` does not do
 * **[What a Feature Costs](06_feature_costs.md)** — an honest artifact-count comparison with Bloc and Riverpod, and what the ceremony buys
-* **[Telemetry & the viewer](07_telemetry.md)** — record every dispatch and state change as a trace; watch the app live on a map, a timeline, and an inspector; ask it questions from the terminal with the query CLI
+* **[Telemetry & the viewer](07_telemetry.md)** — installation, screenshots, live sessions, recordings, and the architecture map
+* **[Debugging with agents](08_agent_debugging.md)** — the CLI workflow from symptom to trace evidence, source, regression test, and verified fix
+* **[Linting](09_linting.md)** — enable architecture diagnostics in the editor and CI
 * **[Error Management](error_management.md)** — the error strategy end-to-end, from infrastructure to the UI
 * **[Coding Rules](coding_rules.md)** — the framework's implementation rules in DO/DON'T form
 
@@ -42,22 +51,30 @@ Ask any Flutter stack one question: **where does business logic live?**
 
 **Chassis** implements [Flutter's recommended app architecture](https://docs.flutter.dev/app-architecture) — MVVM, commands, repositories. Business logic is a layer of its own. You describe each operation as a typed message — `CreateUserCommand`, `WatchCartQuery` — and write its logic in a *handler*, a plain class that receives the message and works with your repositories. ViewModels never touch a repository: they dispatch messages and hold UI state, nothing else. Every feature has the same three parts — a message, a handler, a ViewModel — so any piece of code has one obvious place to live, and the build fails when the structure is broken: a message without a handler is a build error, and so is a handler that tries to reach back into the mediator.
 
-## See it in action
+## See what your app is doing
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <!-- <img src="assets/pulse.png" width="280" alt="Pulse screenshot"><br> -->
-      <strong>Pulse</strong> — <em>coming soon</em><br>
-      A real-time activity feed demonstrating <code>WatchQuery</code> streams and <code>RunPolicy</code> concurrency.
-    </td>
-    <td align="center" width="50%">
-      <!-- <img src="assets/ledger.png" width="280" alt="Ledger screenshot"><br> -->
-      <strong>Ledger</strong> — <em>coming soon</em><br>
-      An expense tracker demonstrating <code>@chassisModule</code> and the multi-package split.
-    </td>
-  </tr>
-</table>
+The viewer connects ViewModels to the messages they dispatch and the handlers that run them. Select a failure to inspect its causal chain, or a state change to see exactly which fields changed. The CLI exposes the same trace to a coding agent.
+
+![Chassis viewer architecture map showing ViewModels, messages, and handlers](assets/viewer/overview.jpg)
+
+![Chassis viewer Debug mode showing errors, concurrent flows, and a selected failure's causal chain](assets/viewer/debug-errors.jpg)
+
+*Captured from the current viewer with its bundled sample trace (recorded demo data).*
+
+[Set up telemetry and the viewer](07_telemetry.md) · [Debug with an agent](08_agent_debugging.md) · [Enable the linter](09_linting.md)
+
+Once telemetry is wired into the app, run these commands from its root:
+
+```bash
+# Terminal 1: keep the viewer server running.
+dart run chassis_devtools:viewer
+
+# Terminal 2: with the app running, inspect its trace.
+dart run chassis_devtools:query overview
+dart run chassis_devtools:query errors
+```
+
+The [todo example](https://github.com/pierremrtn/chassis/tree/main/examples/todo) already includes telemetry, the static architecture map, and the linter. You can also open **Open the sample trace** on the viewer's home screen without running an app.
 
 ## Chassis at a glance
 
@@ -127,8 +144,12 @@ AI agents work better when code is structured into small, modular pieces with si
 
 Adding a feature always touches the same files in the same order: a command, a handler, a ViewModel method. Agents produce small, predictable diffs — and so do humans.
 
+Agents can also inspect the running app through `dart run chassis_devtools:query`: place a cursor, reproduce the symptom, inspect the dispatch chain and state diff, locate the source, and verify the fix. The [agent debugging guide](08_agent_debugging.md) walks through that loop.
+
 The framework ships with ready-to-use AI skills to guide agents when working with Chassis:
 
+* **chassis-debug-live** — investigate live apps and recorded traces through the query CLI
+* **chassis-test-view-model** — reproduce dispatch, state, and concurrency behavior with `TestMediator`
 * **chassis-create-command** — write operations as a `Command` + `CommandHandler` pair
 * **chassis-create-read-query** — one-time fetches as a `ReadQuery` + `ReadHandler` pair
 * **chassis-create-watch-query** — reactive subscriptions as a `WatchQuery` + `WatchHandler` pair

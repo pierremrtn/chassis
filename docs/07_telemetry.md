@@ -1,132 +1,152 @@
 # Telemetry & the viewer
 
-> *In racing, the chassis is what makes the car predictable. Telemetry is what lets the engineers see it.*
+Chassis records the path from a ViewModel's intent to the handler's result and the state the UI receives. The viewer lets you explore that trace as an architecture map, a timeline, and an event inspector. The [query CLI](08_agent_debugging.md) exposes the same evidence to humans and coding agents in the terminal.
 
-Chassis applications can be watched thinking. Because every intent crosses one boundary — a typed message through the mediator — and because the framework owns the ViewModel, the runtime can be observed without instrumenting your code: every dispatch, policy decision, result, watch emission, state change, and one-time event is recorded as a typed, versioned **trace**. The **chassis viewer** renders that trace as a live **map** of the architecture, a scrubbable **timeline**, and an **event inspector** — and the same trace is a complete, unambiguous bug report a coding agent can read.
+![Architecture map in the Chassis viewer, connecting ViewModels to messages and handlers](assets/viewer/overview.jpg)
 
-Three packages, by where they run:
+*The screenshots on this page use the current viewer and its bundled sample trace, opened as a recorded session.*
 
-| package | runs | role |
-|---|---|---|
-| [`chassis_telemetry`](https://pub.dev/packages/chassis_telemetry) | in the app | `TelemetryRecorder` (the `ChassisTelemetry` implementation), sinks, `Telemetry.log`, the trace format |
-| [`chassis_devtools`](https://pub.dev/packages/chassis_devtools) | on your machine | `LiveSink` (app → viewer), `TraceFileSink`, `dart run chassis_devtools:viewer`, `dart run chassis_devtools:query` |
-| [`chassis_builder`](https://pub.dev/packages/chassis_builder) (`chassis_map`, opt-in) | at build time | the static map the viewer overlays the trace on |
+## What runs where
 
-## Record
+| Component | Role |
+|---|---|
+| `chassis_flutter` | Framework hooks observe ViewModel lifecycles, dispatches, state changes, and events |
+| `chassis_telemetry` | `TelemetryRecorder` encodes those observations and sends them to sinks inside the app |
+| `chassis_trace` | Trace codecs, sink contracts, and session queries shared by Flutter apps and Dart-only tools |
+| `chassis_devtools` | `LiveSink` connects the app to the desktop server; `viewer` serves the UI and records sessions; `query` reads live or recorded traces |
+| `chassis_builder:chassis_map` | Optional builder generates a static architecture map, including code the session has not exercised |
+| `chassis_lint` | [Analyzer checks](09_linting.md) catch architecture mistakes before you run the app |
+
+## Set up the app
+
+Use a Flutter SDK with Dart **3.13 or later**, as required by this repository's packages. From an app that already uses `chassis_flutter`, add the recorder and live tooling:
+
+```bash
+flutter pub add chassis_telemetry chassis_devtools
+```
+
+Both belong in `dependencies` when imported by `lib/main.dart`. Inside this repository, the [todo example](https://github.com/pierremrtn/chassis/tree/main/examples/todo) already resolves them through local paths.
+
+Install telemetry at the composition root, before creating ViewModels. This example assumes the app's existing `AppMediator` and `MyApp` classes; keep your mediator's repository arguments:
 
 ```dart
+import 'package:chassis_devtools/chassis_devtools.dart';
+import 'package:chassis_flutter/chassis_flutter.dart';
+import 'package:chassis_telemetry/chassis_telemetry.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
 void main() {
-  final telemetry = TelemetryRecorder(
-    sinks: [
-      MemorySink(), // a ring buffer of the last 10 000 events
-      if (kDebugMode) LiveSink.localhost(), // stream to the viewer
-    ],
-    app: 'evolveme',
-    environment: kDebugMode ? 'debug' : 'release',
-  );
   Chassis.initialize(
-    AppMediator(journalRepository: DriftJournalRepository()),
-    telemetry: telemetry,
+    AppMediator(),
+    telemetry: kDebugMode
+        ? TelemetryRecorder(
+            sinks: [MemorySink(), LiveSink.localhost()],
+            app: 'my_app',
+            environment: 'debug',
+          )
+        : null,
   );
-  runApp(const EvolveMeApp());
+  runApp(const MyApp());
 }
 ```
 
-Nothing else changes. ViewModels, handlers, and widgets are observed by `chassis_flutter` itself; without a `telemetry:` argument the hooks cost nothing.
+This setup records only debug builds. The framework observes your existing dispatches and state changes; you do not need to add logging to each handler or ViewModel. Omitting `telemetry:` leaves the observation hooks inactive.
 
-Custom events — the infrastructure signal that explains everything downstream, a connectivity change, a business annotation — go through the ambient facade:
+### Make payloads useful
 
-```dart
-Telemetry.log('session.expired', data: {'status': 401});
-```
-
-**Uncaught errors.** The errors nobody caught land in the trace too, next to the flows they interrupted: what the framework reports through `FlutterError.onError` — a widget's `build`, a layout, a gesture callback that threw — and what is left unhandled in the root isolate through `PlatformDispatcher.onError` — an unawaited future. The recorder chains onto the handlers already in place and calls them afterwards, so the red screen, the console, Sentry or Crashlytics keep working: nothing is swallowed (`captureUncaughtErrors: false` leaves the handlers alone). Identical errors within a second are coalesced into a count — a widget that throws on every frame does not flood the trace. An error the app catches itself goes through the same door:
+Message parameters come from `Command.params` / `Query.params`. States, results, and events with `toJson()` expose their fields to the inspector and CLI; other objects fall back to `toString()`. `Async<T>` keeps its loading/data/error shape and previous value.
 
 ```dart
-runZonedGuarded(() => runApp(const EvolveMeApp()), Telemetry.error);
+// On a command or query:
+@override
+Map<String, Object?> get params => {'todoId': todoId};
+
+// On a state class:
+Map<String, Object?> toJson() => {'todos': todos, 'filter': filter};
 ```
 
-**What a trace holds.** Each event carries an envelope (`seq`, `t` in microseconds since the session started, `kind`, the owning ViewModel, the `dispatchId` of its flow) and a typed payload: `viewModelCreated` / `viewModelDisposed`, `stateChanged`, `eventSent`, the run/read flow — `dispatchRequested` → `policyOutcome` (`immediate`, `debounced`, `dropped`, `queued`) → `dispatchSent` → `resultReceived` (with `invalidation`: `none`, `superseded`, `disposed`) — and the watch lifecycle — `watchStarted` → `watchEmission` → `watchEnded` (`done`, `cancelled`, `replaced`, `disposed`, `failedToStart`) — and, outside any flow, `custom` events and `uncaughtError` (its `source`: `framework`, `isolate`, or `manual`; `fatal`; where the framework caught it). The session header carries the mediator's handler registry, so the viewer names the handler behind each dispatch. The contract is [`TRACE_FORMAT.md`](https://github.com/pierremrtn/chassis/blob/main/chassis_telemetry/TRACE_FORMAT.md) and its JSON Schema.
+Values returned by `toJson()` are recursively encoded, so an `Async<T>` field can be returned directly. Add `toJson()` to nested domain objects too when their fields matter to the diagnosis. Keep secrets out of both `params` and `toJson()`.
 
-**Payloads.** States, events, params, and results are encoded best-effort: objects exposing `toJson()` are spread under their type name; `Async<T>` keeps its shape; collections, strings, and depth are capped; the values of keys named like secrets (`password`, `token`, `accessToken`, `authorization`, ...) are redacted before they reach any sink. An object without `toJson()` shows as its `toString()` — give your state classes a `toJson()` and the viewer shows their fields.
+## Start the viewer
 
-## Watch
+Install the tool once with a Dart 3.13+ SDK, then start it from any directory:
+
+```bash
+dart install chassis_devtools
+chassis-devtools
+```
+
+The installation includes the web UI and needs neither Flutter nor Node.js.
+`chassis-devtools query` and `chassis-devtools replay` provide the other tools.
+Alternatively, from the **app root**, use the version in its dependencies:
 
 ```bash
 dart run chassis_devtools:viewer
 ```
 
-opens the viewer on `http://127.0.0.1:9137`. Run the app: it connects, and its session appears as **LIVE** — the map lights up as dispatches travel from ViewModel to handler, the timeline draws one track per ViewModel instance (spans for runs, bars for watches — one lane per concurrent one —, dots for state changes and sent events, badges for `dropped` / `debounced ×3` / `superseded`; everything drawn is clickable) and, above them, a row for the uncaught errors — a red dot each, ringed when the framework reported it —, the event log streams. The timeline sits at the bottom, with a strip that always shows the whole session — event density, errors, the playhead — and, opened, the detail per ViewModel with a draggable window over that strip. Its playhead is the time control, scrubbed by hand or played back at real time (space; ¼× to 8×): the map shows the app at that instant (**All** of the architecture, what the session had **Used** by then, or only the ViewModels **Active** at that moment), and the log dims what has not happened yet. Select anything — an event, a span, a node — and the inspector shows its payload as a tree, the **causal chain** of its flow (`requested → immediate → sent → result · 230 ms`), and for a `stateChanged` the **diff** between the previous and next state.
+The server opens [http://127.0.0.1:9137](http://127.0.0.1:9137), discovers `./chassis_map.json` if present, and accepts app connections at `ws://127.0.0.1:9137/ws/app`. Launch the app, then open its card under **Live sessions**. Every connected session gets its own card; ended sessions remain under **Recordings**. `--no-open` keeps the server running without opening a browser, which is useful for agents using only the CLI.
 
-The server writes every live session under `~/.chassis/traces` as it happens — the flight recorder behind the viewer, so the trace of a bug you did not plan to record is still there: sessions are listed on the home screen, reopenable later as **RECORDED**, and deletable there one by one or all at once. It keeps the newest 30, under 200 MB, for 30 days (`--max-recordings`, `--max-size`, or `--no-persist`); a session that ends without an event is not kept. In the viewer, events flow into the view as they happen; **Record** starts a trace at that moment — the view restarts on what is alive (the instances, their state, the open flows) and its clock on the next event, everything before is left out —, **Stop** completes it (what comes after is left out too), and **Save trace** downloads it as a `.chassis-trace.json` file — drop one on the viewer to open it, or hand it to a coding agent. **Clear** restarts the view the same way, without recording.
+To explore the tool without an app, click **Open the sample trace** on the home screen. It demonstrates dropped and queued commands, debounced searches, superseded results, state diffs, and errors. The [viewer development guide](https://github.com/pierremrtn/chassis/tree/main/viewer#develop) covers working from source and [building a static online demo](https://github.com/pierremrtn/chassis/tree/main/viewer#standalone-online-demo) with a preloaded trace.
 
-Physical Android device: the viewer runs `adb reverse tcp:9137 tcp:9137` on every connected device at startup (`adb` on PATH), so `LiveSink.localhost()` works unchanged — plug the device in first, or run the command yourself. Android emulator: the host is `10.0.2.2` (`LiveSink(Uri.parse('ws://10.0.2.2:9137/ws/app'))`). Otherwise start the viewer with `--host 0.0.0.0` and use your machine's LAN address.
+### Connect a device
 
-## Ask
+| App target | Connection |
+|---|---|
+| Desktop app or iOS simulator on this machine | `LiveSink.localhost()` |
+| Android device connected by USB | Connect it before starting the viewer; the CLI runs `adb reverse tcp:9137 tcp:9137` when `adb` is on PATH. Run that command yourself if you connect it later. |
+| Android emulator | `LiveSink(Uri.parse('ws://10.0.2.2:9137/ws/app'))` |
+| Device on your LAN | Start the viewer with `--host 0.0.0.0`; use `LiveSink(Uri.parse('ws://YOUR_HOST_IP:9137/ws/app'))` in the app. |
 
-The viewer is for eyes. The same questions have a terminal form, for a human at a shell and for a coding agent debugging the app:
+If you change `--port`, use the same port in the sink and the [query CLI's `--server` option](08_agent_debugging.md#select-the-right-session). `LiveSink` retries while the viewer is unavailable and buffers up to 20,000 lines by default; older buffered lines can be dropped if it stays disconnected.
+
+## Inspect a session
+
+**Overview** focuses on the architecture. Select a ViewModel, message, or handler to inspect its relationships. With a static map, dependencies and source locations are available too.
+
+**Debug** adds the event log and timeline. Use **Log**, **Flow**, **State**, and **Errors** to narrow the event list. Click a result to inspect the dispatch that produced it:
+
+![Debug mode with the Errors tab, timeline tracks, and a failing query's causal chain](assets/viewer/debug-errors.jpg)
+
+The timeline has one track per ViewModel instance, spans for commands and reads, lanes for concurrent watches, markers for state changes and events, and a separate row for uncaught errors. Policy badges explain `dropped`, `queued`, `debounced`, and `superseded` operations.
+
+The playhead controls the time shown by the map. Scrub it, step between events with the arrow controls, or play the recording with **Space**. **All** shows the available architecture, **Used** shows what the session had exercised by that point, and **Active** shows ViewModels alive at that point. Collapse or resize the map, events, and timeline panels to focus on the evidence you need.
+
+Select a `stateChanged` event to compare the previous and next state:
+
+![State inspector highlighting the FoodSearchState text change from grap to grape](assets/viewer/state-diff.jpg)
+
+## Record and reopen a bug
+
+There are two recording mechanisms:
+
+| Mechanism | What it retains |
+|---|---|
+| Server persistence | Every live session received by the server is written under `~/.chassis/traces` by default, even if you never press Record |
+| **Record → Stop → Save trace** in the viewer | A focused trace of a reproduction, starting from the currently alive ViewModels, their state, and open flows |
+
+**Record** restarts the view at the capture boundary; **Stop** freezes that capture. **Save trace** downloads it as a `.chassis-trace.json` file. **Clear** restarts the view without starting a recording. The server's full-session recording is independent of these controls.
+
+Recent sessions can be reopened from the home screen and deleted there individually or together. By default, the server retains the newest **30 recordings**, up to **200 MB** in total, for **30 days**. Empty sessions are not kept. Configure the directory and limits with `--traces-dir`, `--max-recordings`, and `--max-size`; `--no-persist` disables new disk recordings.
+
+Open an exported trace by dropping it on the home screen or passing it to the viewer:
 
 ```bash
-dart run chassis_devtools:query overview
+dart run chassis_devtools:viewer bug.chassis-trace.json
 ```
 
-```
-session hm3pnl3tnr-4ev2zo · todo · debug (iOS, debug)
-started 2026-09-08T13:36:59.551248Z · duration 2 min · 32 events · last seq 32
-recorder chassis_telemetry 0.1.0
-
-ViewModels (1, 1 alive)
-  TodoViewModel#1           alive · created +00:00.185 · 7 states · 5 dispatches · 1 watch · 1 dropped
-
-Messages (3)
-  AddTodoCommand            command · → AddTodoHandler · 1 dispatch · median 3.3 ms
-  ToggleTodoCommand         command · → ToggleTodoHandler · 4 dispatches · 1 dropped · median 1.5 s
-  WatchTodosQuery           watch · → WatchTodosHandler · 1 watch
-
-Policy outcomes: immediate 4 · dropped 1
-Errors: 0 · Custom events: 0 · Open flows: 1
-```
-
-The CLI talks to the running viewer (`dart run chassis_devtools:viewer`, from the app's directory so it finds `chassis_map.json`) and picks the connected app by default; `--file some.chassis-trace.json` reads a recording instead, with no server at all. Every event line starts with its `seq`, and `seq` is the cursor of the whole channel:
+An agent can read it without a server or browser:
 
 ```bash
-dart run chassis_devtools:query mark start                  # → mark #32 +03:51.933 start
-# reproduce the bug in the app…
-dart run chassis_devtools:query events --after-seq 32 --follow   # returns once the app is idle
-dart run chassis_devtools:query dispatch 8                  # the chain of the suspicious flow
-dart run chassis_devtools:query state TodoViewModel --at-seq 40 --diff
-dart run chassis_devtools:query errors --after-seq 32
-dart run chassis_devtools:query describe ToggleTodoHandler  # → lib/application/todo_handlers.dart:38
+dart run chassis_devtools:query --file bug.chassis-trace.json overview
+dart run chassis_devtools:query --file bug.chassis-trace.json errors
 ```
 
-```
-$ dart run chassis_devtools:query events --after-seq 32 --follow
-#33     +04:06.958   dispatchRequested  ToggleTodoCommand · droppable                     TodoViewModel#1  flow #7
-#34     +04:06.958   policyOutcome      ToggleTodoCommand · immediate                     TodoViewModel#1  flow #7
-#35     +04:06.959   dispatchSent       ToggleTodoCommand · → ToggleTodoHandler           TodoViewModel#1  flow #7
-#36     +04:08.559   dispatchRequested  ToggleTodoCommand · droppable                     TodoViewModel#1  flow #8
-#37     +04:08.559   policyOutcome      ToggleTodoCommand · dropped · winner #7           TodoViewModel#1  flow #8
-#38     +04:10.961   resultReceived     ToggleTodoCommand · AsyncData<void>               TodoViewModel#1  flow #7
-#39     +04:10.961   watchEmission      WatchTodosQuery · 1 item                          TodoViewModel#1  flow #1
-#40     +04:10.961   stateChanged       TodoState · 1 field changed                       TodoViewModel#1
+Both the JSON document and NDJSON trace formats are supported. For direct file recording on platforms with `dart:io`, `chassis_devtools` also provides `TraceFileSink.path(...)`. For an in-memory export, see the [`MemorySink` example](https://github.com/pierremrtn/chassis/tree/main/chassis_telemetry#export-a-memory-trace).
 
-$ dart run chassis_devtools:query dispatch 8
-flow #8 · command · ToggleTodoCommand · TodoViewModel#1 · → ToggleTodoHandler · dropped · policy droppable
-params
-  id: '0'
-chain
-  #36   +04:08.559            dispatchRequested #8 · TodoViewModel · ToggleTodoCommand
-  #37   +04:08.559 +648 µs    policyOutcome dropped · run #7 in flight — takes its result
-  total 648 µs
-```
+## Add the static architecture map
 
-`dispatch` shows the flow's steps with the time between them, its params, its result, and the state changes and events it caused; `state` shows the ViewModel's state at that instant and what changed since the previous one (`~ todos.value.0.isCompleted: true → false`); `errors` lists every `AsyncError` with its chain, and every uncaught error with its source, context, and the head of its stack; `describe` and `map` go from a name to a `file:line` and to the edges around it, with their provenance. Output is compact text by default — sized for a context window — and `--format json` for programs. The full command list is in the [`chassis_devtools` README](https://pub.dev/packages/chassis_devtools).
-
-The `chassis-debug-live` skill (installed with `dart run chassis:install_skills`) teaches a coding agent the workflow: mark, reproduce, follow, read the chain, locate the source, write the failing test first, fix, verify at runtime. The transcript above comes from that workflow run end to end on the todo example: a `droppable` toggle over a slow backend, the symptom "toggling a todo sometimes does nothing" as the only prompt. The agent read the cause off the trace — the second tap is a request without a dispatch, `dropped · winner #7` — before opening a source file, wrote the ViewModel test that reproduces the two taps through `TestMediator` (it failed under `droppable`), switched the policy to `sequential`, hot reloaded, and confirmed with a new mark that both taps now run (`queued`, two state changes, no errors).
-
-## The map
-
-Without anything else, the map shows what the session revealed: ViewModels, the messages they dispatched, the handlers that served them. Enable the static map to see the **whole** application — including what never ran:
+The trace alone reveals the ViewModels, messages, and handlers that ran. Enable this builder to include the whole application and navigate from runtime names to source files:
 
 ```yaml
 # build.yaml
@@ -137,12 +157,51 @@ targets:
         enabled: true
 ```
 
-`dart run build_runner build` writes `chassis_map.json` at the package root (commit it; it is deterministic). The viewer, started from that directory, picks it up and draws the whole architecture — ViewModels → messages → handlers → dependencies (a repository port is folded into its implementation; it stays visible only when no implementation is known). Dispatch and handler edges carry their **provenance**: declared in the code but not observed yet (dashed), observed (solid), observed but not declared — a blind spot of the static analysis, in a distinct color. A declared edge that is never observed is a dead-code candidate; dependency edges come from the code alone and are drawn plain. Format: [`MAP_FORMAT.md`](https://github.com/pierremrtn/chassis/blob/main/chassis_builder/MAP_FORMAT.md).
+```bash
+dart run build_runner build
+```
 
-## Privacy
+This writes `chassis_map.json` at the package root and `lib/chassis_map.g.dart`, which exports the same map as a Dart constant. Commit both deterministic outputs and regenerate them when wiring changes.
 
-Payloads *are* the business data. Redaction by key name is on by default and configurable (`ValueEncoder(redactedKeys: ...)`); the encoder never retains the objects it sees; the live socket is loopback-only unless you bind otherwise; nothing leaves your machine. The framework rule "never put secrets in `params`" is tooling now, not just a guideline.
+```dart
+import 'package:my_app/chassis_map.g.dart';
 
-## Beyond
+final telemetry = TelemetryRecorder(
+  sinks: [if (kDebugMode) LiveSink.localhost()],
+  staticMap: kDebugMode ? chassisMap : null,
+);
+```
 
-The trace is the primitive; everything else is a reader. What ships today covers development: live and recorded sessions on your desk. Generated serialization (readable payloads without `toJson()`, `@redacted` fields), an on-device flight recorder with error-report capture, and deterministic replay build on the same format — the viewer already has the vocabulary for them.
+The map is sent with the session's initialization header over WebSocket, then retained in recorded and exported traces. Each app brings its own map, even when several apps share a viewer server. The server no longer needs to run from that app's directory; it only needs access to the `chassis_devtools` command. This works on web and mobile without an asset declaration.
+
+For apps without an embedded map, the viewer still discovers `./chassis_map.json`, accepts `--map path/to/chassis_map.json`, or lets you load the file in the UI. A map imported while viewing a session stays with that session and is included when saving its trace.
+
+The map connects ViewModels → messages → handlers → dependencies. Repository ports are folded into their implementations when known. Dispatch and handler edges distinguish declared wiring from observed behavior; an unobserved edge means the recording has not exercised it, not that the code is necessarily unused. The [map format](https://github.com/pierremrtn/chassis/blob/main/chassis_builder/MAP_FORMAT.md) describes the static analysis and its limits.
+
+## Custom events and uncaught errors
+
+Use custom events for context outside a Chassis dispatch, such as a connectivity change or expired session:
+
+```dart
+Telemetry.log('session.expired', data: {'status': 401});
+```
+
+`TelemetryRecorder` captures reports from `FlutterError.onError` and `PlatformDispatcher.onError` by default, then calls the handlers that were already installed. The trace distinguishes `framework`, `isolate`, and `manual` error sources. Repeated identical errors within the coalescing window are counted to limit noise. Set `captureUncaughtErrors: false` to leave those handlers untouched.
+
+For errors your app catches itself, call `Telemetry.error(error, stackTrace)`. The viewer's **Errors** tab and `query errors` include both failed dispatch/watch results and uncaught errors; an uncaught error may have no owning dispatch or ViewModel.
+
+## Payloads and boundaries
+
+The default encoder redacts values under known secret keys such as `password`, `token`, `accessToken`, and `authorization` before sending them to any sink. It bounds nesting depth, collections, strings, and stack traces, and retains encoded values rather than application objects. Add application-specific keys while preserving the defaults:
+
+```dart
+const encoder = ValueEncoder(
+  redactedKeys: {...defaultRedactedKeys, 'email', 'sessioncookie'},
+);
+```
+
+Pass that encoder to `TelemetryRecorder(encoder: encoder, sinks: [...])`. Custom keys must be lowercase; matching is case-insensitive. Key-based redaction does not sanitize arbitrary text inside `toString()`, error messages, or stack traces. Review a trace before sharing it.
+
+The server binds to loopback by default. Binding to `0.0.0.0` makes trace access available on the network; use it on a trusted development network. A trace records observed behavior, not arbitrary repository internals or a deterministic replay of application execution. The `replay` CLI streams recorded events into the viewer for demos; it does not rerun handlers.
+
+For the event contract, see [TRACE_FORMAT.md](https://github.com/pierremrtn/chassis/blob/main/chassis_trace/TRACE_FORMAT.md) and [trace.schema.json](https://github.com/pierremrtn/chassis/blob/main/chassis_trace/trace.schema.json). Continue with [Debugging with agents](08_agent_debugging.md) for the terminal workflow and troubleshooting.

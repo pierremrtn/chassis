@@ -15,6 +15,7 @@ theme:
 docs_dir: docs
 
 nav:
+  - 'Overview': 'README.md'
   - 'Quick Start': '00_quick_start.md'
   - 'Core Architecture': '01_core_architecture.md'
   - 'Business Logic': '02_business_logic.md'
@@ -23,5 +24,7 @@ nav:
   - 'Hard Cases': '05_hard_cases.md'
   - 'What a Feature Costs': '06_feature_costs.md'
   - 'Telemetry & the viewer': '07_telemetry.md'
+  - 'Debugging with agents': '08_agent_debugging.md'
+  - 'Linting': '09_linting.md'
   - 'Coding Rules': 'coding_rules.md'
   - 'Error Management': 'error_management.md'
